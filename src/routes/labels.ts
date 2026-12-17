@@ -6,7 +6,7 @@ import { db } from '../db/client.js';
 import { containsPattern, decodeCursor, olderThan, pageOf } from '../db/pagination.js';
 import { requireLabel } from '../db/reads.js';
 import { labels } from '../db/schema.js';
-import { conflict, isUniqueViolation, notFound } from '../http/errors.js';
+import { conflict, isUniqueViolation, notFound, serverError } from '../http/errors.js';
 import { presentLabel } from '../http/present.js';
 import {
   createLabelSchema,
@@ -19,7 +19,7 @@ import {
 import { withValidation } from '../http/validate.js';
 import { bearerSecurity, jsonResponse, problemResponse, registry } from '../openapi/registry.js';
 
-export const labelsRouter = Router();
+export const labelsRouter = Router({ caseSensitive: true });
 
 registry.registerPath({
   method: 'get',
@@ -50,6 +50,7 @@ registry.registerPath({
     401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     403: problemResponse('The key is missing tasks.write.'),
     409: problemResponse('A label with this name already exists.'),
+    415: problemResponse('The request body is not application/json.'),
     422: problemResponse('The body failed validation.'),
   },
 });
@@ -87,6 +88,7 @@ registry.registerPath({
     403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No label has this id.'),
     409: problemResponse('A label with this name already exists.'),
+    415: problemResponse('The request body is not application/json.'),
     422: problemResponse('The request failed validation.'),
   },
 });
@@ -139,7 +141,7 @@ labelsRouter.post(
     try {
       const inserted = await db.insert(labels).values({ name: body.name, color: body.color }).returning();
       const row = inserted[0];
-      if (!row) throw notFound('Label was not created');
+      if (!row) throw serverError('Label was not created');
       res.status(201).json(presentLabel(row));
     } catch (error) {
       if (isUniqueViolation(error)) throw conflict(`A label named "${body.name}" already exists`);

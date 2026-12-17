@@ -10,7 +10,7 @@ import { jsonResponse, problemResponse, registry } from '../openapi/registry.js'
 import { loadConfig } from '../config.js';
 import { version } from '../version.js';
 
-export const metaRouter = Router();
+export const metaRouter = Router({ caseSensitive: true });
 
 registry.registerPath({
   method: 'get',

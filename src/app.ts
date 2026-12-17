@@ -2,13 +2,19 @@ import { randomUUID } from 'node:crypto';
 
 import { Scalar } from '@scalar/express-api-reference';
 import cors from 'cors';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 
 import { requirePrincipal } from './auth/middleware.js';
 import { loadConfig } from './config.js';
-import { errorHandler, notFound, requestIdOf, sendProblem } from './http/errors.js';
+import {
+  errorHandler,
+  notFound,
+  requestIdOf,
+  sendProblem,
+  unsupportedMediaType,
+} from './http/errors.js';
 import { logger } from './logger.js';
 import { labelsRouter } from './routes/labels.js';
 import { metaRouter } from './routes/meta.js';
@@ -16,12 +22,39 @@ import { projectsRouter } from './routes/projects.js';
 import { tasksRouter } from './routes/tasks.js';
 
 const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
+
+/**
+ * `express.json` ignores a body whose media type is not JSON, which turns a wrong
+ * `Content-Type` into a confusing "field is required" 422. Answer 415 instead, so the
+ * caller is told the real problem.
+ */
+function requireJsonBody(req: Request, _res: Response, next: NextFunction): void {
+  if (!BODY_METHODS.has(req.method)) {
+    next();
+    return;
+  }
+  const hasBody = req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
+  if (hasBody && !req.is('application/json')) {
+    next(
+      unsupportedMediaType(
+        `Content-Type must be application/json, received ${req.headers['content-type'] ?? 'none'}`,
+      ),
+    );
+    return;
+  }
+  next();
+}
 
 export function createApp() {
   const config = loadConfig();
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  // The Unkey gateway matches its Key Auth policy on the literal prefix `/v1/`.
+  // Express routes case-insensitively by default, so without this `/V1/projects`
+  // would reach a protected handler on a path the gateway's policy never matched.
+  app.set('case sensitive routing', true);
 
   app.use(
     pinoHttp({
@@ -76,6 +109,7 @@ export function createApp() {
     }),
   );
 
+  app.use(requireJsonBody);
   app.use(express.json({ limit: '100kb' }));
   app.use(metaRouter);
   app.use(
@@ -87,7 +121,13 @@ export function createApp() {
     }),
   );
 
-  const v1 = express.Router();
+  const v1 = express.Router({ caseSensitive: true });
+  // Per-caller data behind an API key. Express adds an ETag but no freshness
+  // directive, which lets a shared cache serve one caller's page to the next.
+  v1.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   v1.use(requirePrincipal);
   v1.use('/projects', projectsRouter);
   v1.use('/tasks', tasksRouter);

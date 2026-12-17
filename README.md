@@ -32,7 +32,7 @@ Use it as the base for an internal tracker, a backend for a web or mobile client
 
 List responses look like `{ "data": [], "nextCursor": null, "hasMore": false }`. Pass `nextCursor` back as `cursor` to read the next page. `limit` defaults to 20 and maxes out at 100.
 
-GET routes require `tasks.read`. POST, PATCH, and DELETE require `tasks.write`. A missing or malformed `X-Unkey-Principal` receives 401. A key that lacks the permission receives 403. Validation failures receive 422. Unknown records receive 404. A duplicate label name receives 409. Every one of those responses is `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, `requestId`, and `errors`.
+GET routes require `tasks.read`. POST, PATCH, and DELETE require `tasks.write`. A missing or malformed `X-Unkey-Principal` receives 401. A key that lacks the permission receives 403. Validation failures receive 422. Unknown records receive 404. A duplicate label name receives 409. A write body that is not `application/json` receives 415, and one over 100 KB receives 413. Every one of those responses is `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, `requestId`, and `errors`. Responses under `/v1` carry `Cache-Control: no-store`, because they are scoped to one key.
 
 `npm run db:seed` inserts a sample project, labels, tasks, and a comment. It is safe to run again. It does not create API keys.
 
@@ -58,7 +58,7 @@ npm run db:seed
 
 The server does not migrate when it starts, and `npm run build` does not migrate.
 
-### Health check and OpenAPI
+### Deploy from the terminal
 
 Prefer the terminal? The same setup with [Unkey CLI](https://www.unkey.com/docs/platform/cli/install) 2.1.1:
 
@@ -89,9 +89,11 @@ unkey deployments create --project <project> --app web --environment production
 
 When the deployment reaches `ready`, the deployment page shows your `unkey.app` domain. Every push to `main` ships to production, and every other branch gets a preview deployment.
 
-### Key Auth on `/v1`
+### Key Auth on the v1 routes
 
 `/`, `/healthz`, `/openapi.json`, and `/docs` stay public. The Unkey gateway protects `/v1/*` with a Key Auth policy. Invalid, missing, or rate-limited keys are rejected with 401, 403, or 429 before Express sees them. The gateway strips client-supplied `X-Unkey-*` headers and sets one `X-Unkey-Principal` JSON header. This app reads that header and checks `tasks.read` or `tasks.write`. Postgres does not store API keys.
+
+The policy matches the literal prefix `/v1/`, so this app routes case-sensitively to keep its own paths and the policy's paths in step. Two kinds of traffic skip the gateway and can therefore carry any header, including a forged principal: private traffic from another app over an app connection, and anything that reaches the process directly, such as local development. Treat the principal header as trustworthy only on gateway traffic.
 
 Create a keyspace, the two permissions, and a key. The CLI still calls a keyspace an API. Use the id the create command prints (a keyspace id such as `ks_...`) as `--api-id` and in the policy.
 
@@ -179,7 +181,7 @@ Add variables per environment in the dashboard under **App settings** > **Enviro
 ├── src/
 │   ├── server.ts          # listens on 0.0.0.0:$PORT, closes HTTP and the pool on SIGTERM/SIGINT
 │   ├── app.ts             # helmet, cors, pino-http, routes, Scalar docs
-│   ├── auth/              # SHA-256 keys, prefix lookup, bearer middleware
+│   ├── auth/              # reads the gateway principal, checks tasks.read and tasks.write
 │   ├── db/                # Drizzle schema, migrate, seed, cursor pagination
 │   ├── http/              # Zod schemas, validation, RFC 9457 errors
 │   ├── openapi/           # OpenAPI 3.1 document built from those Zod schemas

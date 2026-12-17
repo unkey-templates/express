@@ -22,9 +22,19 @@ export const projectStatusEnum = pgEnum('project_status', projectStatuses);
 export const taskStatusEnum = pgEnum('task_status', taskStatuses);
 export const taskPriorityEnum = pgEnum('task_priority', taskPriorities);
 
+/**
+ * Millisecond precision on purpose. Cursor pagination encodes `created_at` through
+ * `Date.prototype.toISOString`, which only carries milliseconds, so storing the
+ * microseconds Postgres `now()` produces would make a cursor skip rows that share
+ * the cursor row's millisecond. See `src/db/pagination.ts`.
+ */
 const timestamps = {
-  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true, precision: 3, mode: 'date' })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, precision: 3, mode: 'date' })
+    .notNull()
+    .defaultNow(),
 };
 
 export const projects = pgTable(
@@ -45,7 +55,9 @@ export const labels = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
     color: text('color').notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3, mode: 'date' })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     uniqueIndex('labels_name_lower_unique').on(sql`lower(${table.name})`),

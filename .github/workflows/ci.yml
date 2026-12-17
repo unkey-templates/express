@@ -41,6 +41,11 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - name: Check that drizzle/ matches src/db/schema.ts
+        run: |
+          npm run db:generate
+          git diff --exit-code --stat drizzle
+          test -z "$(git status --porcelain drizzle)"
       - run: npm run db:migrate
       - run: npm run db:seed
       - run: npm test

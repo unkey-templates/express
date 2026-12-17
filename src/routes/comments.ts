@@ -6,7 +6,7 @@ import { db } from '../db/client.js';
 import { containsPattern, decodeCursor, olderThan, pageOf } from '../db/pagination.js';
 import { requireComment, requireTask } from '../db/reads.js';
 import { comments } from '../db/schema.js';
-import { notFound } from '../http/errors.js';
+import { notFound, serverError } from '../http/errors.js';
 import { presentComment } from '../http/present.js';
 import {
   commentListQuerySchema,
@@ -20,7 +20,7 @@ import {
 import { withValidation } from '../http/validate.js';
 import { bearerSecurity, jsonResponse, problemResponse, registry } from '../openapi/registry.js';
 
-export const commentsRouter = Router({ mergeParams: true });
+export const commentsRouter = Router({ mergeParams: true, caseSensitive: true });
 
 registry.registerPath({
   method: 'get',
@@ -55,6 +55,7 @@ registry.registerPath({
     401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No task has this id.'),
+    415: problemResponse('The request body is not application/json.'),
     422: problemResponse('The request failed validation.'),
   },
 });
@@ -75,6 +76,7 @@ registry.registerPath({
     401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No comment has this id on this task.'),
+    415: problemResponse('The request body is not application/json.'),
     422: problemResponse('The request failed validation.'),
   },
 });
@@ -133,7 +135,7 @@ commentsRouter.post(
       .values({ taskId: params.taskId, body: body.body, authorName: commentAuthor(req, body.authorName) })
       .returning();
     const row = inserted[0];
-    if (!row) throw notFound('Comment was not created');
+    if (!row) throw serverError('Comment was not created');
     res.status(201).json(presentComment(row));
   }),
 );

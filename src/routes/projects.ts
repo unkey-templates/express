@@ -6,7 +6,7 @@ import { db } from '../db/client.js';
 import { containsPattern, decodeCursor, olderThan, pageOf } from '../db/pagination.js';
 import { requireProject } from '../db/reads.js';
 import { projects } from '../db/schema.js';
-import { notFound } from '../http/errors.js';
+import { notFound, serverError } from '../http/errors.js';
 import { presentProject } from '../http/present.js';
 import {
   createProjectSchema,
@@ -21,7 +21,7 @@ import { withValidation } from '../http/validate.js';
 import { bearerSecurity, jsonResponse, problemResponse, registry } from '../openapi/registry.js';
 import { createTaskHandler, listTasksHandler } from './tasks.js';
 
-export const projectsRouter = Router();
+export const projectsRouter = Router({ caseSensitive: true });
 
 registry.registerPath({
   method: 'get',
@@ -51,6 +51,7 @@ registry.registerPath({
     201: jsonResponse('The created project.', projectSchema),
     401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     403: problemResponse('The key is missing tasks.write.'),
+    415: problemResponse('The request body is not application/json.'),
     422: problemResponse('The body failed validation.'),
   },
 });
@@ -87,6 +88,7 @@ registry.registerPath({
     401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No project has this id.'),
+    415: problemResponse('The request body is not application/json.'),
     422: problemResponse('The request failed validation.'),
   },
 });
@@ -151,7 +153,7 @@ projectsRouter.post(
       })
       .returning();
     const row = inserted[0];
-    if (!row) throw notFound('Project was not created');
+    if (!row) throw serverError('Project was not created');
     res.status(201).json(presentProject(row));
   }),
 );

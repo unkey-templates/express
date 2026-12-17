@@ -24,6 +24,7 @@ const TITLES: Record<number, string> = {
   404: 'Not Found',
   409: 'Conflict',
   413: 'Payload Too Large',
+  415: 'Unsupported Media Type',
   422: 'Unprocessable Entity',
   500: 'Internal Server Error',
   503: 'Service Unavailable',
@@ -36,6 +37,7 @@ const SLUGS: Record<number, string> = {
   404: 'not-found',
   409: 'conflict',
   413: 'payload-too-large',
+  415: 'unsupported-media-type',
   422: 'unprocessable-entity',
   500: 'internal-server-error',
   503: 'service-unavailable',
@@ -95,6 +97,14 @@ export function unprocessable(detail: string, errors: FieldError[] = []): Proble
   return new ProblemError(422, detail, errors);
 }
 
+export function unsupportedMediaType(detail: string): ProblemError {
+  return new ProblemError(415, detail);
+}
+
+export function serverError(detail = 'An unexpected error occurred'): ProblemError {
+  return new ProblemError(500, detail);
+}
+
 export function requestIdOf(req: Request): string {
   const id = req.id;
   if (typeof id === 'string' && id.length > 0) return id;
@@ -132,9 +142,17 @@ function isPayloadTooLarge(error: unknown): boolean {
   return candidate.type === 'entity.too.large' || candidate.status === 413;
 }
 
-export function errorHandler(error: unknown, req: Request, res: Response, _next: NextFunction): void {
+export function errorHandler(error: unknown, req: Request, res: Response, next: NextFunction): void {
   const requestId = requestIdOf(req);
   const instance = req.originalUrl;
+
+  // The response is already on the wire, so a problem body cannot be written.
+  // Hand back to Express, which closes the connection.
+  if (res.headersSent) {
+    logger.error({ err: error, requestId }, 'error after response started');
+    next(error);
+    return;
+  }
 
   if (error instanceof ProblemError) {
     sendProblem(res, error.toBody(instance, requestId));
@@ -152,5 +170,5 @@ export function errorHandler(error: unknown, req: Request, res: Response, _next:
   }
 
   logger.error({ err: error, requestId }, 'unhandled error');
-  sendProblem(res, new ProblemError(500, 'An unexpected error occurred').toBody(instance, requestId));
+  sendProblem(res, serverError().toBody(instance, requestId));
 }

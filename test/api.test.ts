@@ -140,6 +140,37 @@ describe('principal', () => {
     const deniedDelete = await request(app).delete(`/v1/projects/${project.body.id}`).set(auth(['tasks.read']));
     expectProblem(deniedDelete, 403);
   });
+
+  it('treats an omitted permissions list as no permissions', async () => {
+    const response = await request(app)
+      .get('/v1/projects')
+      .set(
+        'X-Unkey-Principal',
+        JSON.stringify({
+          version: 'v1',
+          subject: 'user_123',
+          type: 'API_KEY',
+          source: { key: { keyId: 'key_test', keySpaceId: 'ks_test' } },
+        }),
+      );
+    expectProblem(response, 403);
+  });
+
+  it('matches the gateway path prefix exactly', async () => {
+    // The gateway's Key Auth policy matches the literal prefix /v1/, so a route that
+    // only differs in case must not resolve to a /v1 handler.
+    await request(app).get('/V1/projects').set(auth()).expect(404);
+    await request(app).get('/v1/PROJECTS').set(auth()).expect(404);
+    await request(app).get('/v1/projects').set(auth()).expect(200);
+  });
+
+  it('keeps per-caller responses out of shared caches', async () => {
+    const authenticated = await request(app).get('/v1/projects').set(auth()).expect(200);
+    expect(authenticated.headers['cache-control']).toBe('no-store');
+
+    const unauthenticated = await request(app).get('/v1/projects');
+    expect(unauthenticated.headers['cache-control']).toBe('no-store');
+  });
 });
 
 describe('validation', () => {
@@ -167,6 +198,52 @@ describe('validation', () => {
 
     const status = await request(app).get('/v1/projects').query({ status: 'nope' }).set(auth());
     expectProblem(status, 422);
+  });
+
+  it('rejects a body that is not JSON with 415', async () => {
+    const wrongType = await request(app)
+      .post('/v1/projects')
+      .set(auth())
+      .set('Content-Type', 'text/plain')
+      .send('{"name":"Alpha"}');
+    expectProblem(wrongType, 415);
+    expect(wrongType.body.detail).toMatch(/application\/json/);
+
+    // A write with no body at all is a validation problem, not a media type problem.
+    const noBody = await request(app).post('/v1/projects').set(auth());
+    expectProblem(noBody, 422);
+
+    // A charset parameter is still JSON.
+    const withCharset = await request(app)
+      .post('/v1/projects')
+      .set(auth())
+      .set('Content-Type', 'application/json; charset=utf-8')
+      .send('{"name":"Alpha"}');
+    expect(withCharset.status).toBe(201);
+  });
+
+  it('rejects a body larger than the limit with 413', async () => {
+    const tooLarge = await request(app)
+      .post('/v1/projects')
+      .set(auth())
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ name: 'a'.repeat(200_000) }));
+    expectProblem(tooLarge, 413);
+  });
+
+  it('rejects unknown label ids with 422', async () => {
+    const project = await request(app).post('/v1/projects').set(auth()).send({ name: 'Labels' }).expect(201);
+
+    const created = await request(app)
+      .post(`/v1/projects/${project.body.id}/tasks`)
+      .set(auth())
+      .send({ title: 'Task', labelIds: ['11111111-1111-4111-8111-111111111111'] });
+    expectProblem(created, 422);
+    expect(created.body.errors.some((error: { path: string }) => error.path.includes('labelIds'))).toBe(true);
+
+    // The task must not have been created by the failed request.
+    const tasks = await request(app).get(`/v1/projects/${project.body.id}/tasks`).set(auth()).expect(200);
+    expect(tasks.body.data).toEqual([]);
   });
 });
 
@@ -351,6 +428,65 @@ describe('projects, tasks, labels, and comments', () => {
 
     const missing = await request(app).get(`/v1/projects/${project.id}/tasks`).set(auth());
     expect(missing.body.data.length).toBe(3);
+  });
+
+  it('rejects renaming a label onto a name that is taken', async () => {
+    const backend = await request(app)
+      .post('/v1/labels')
+      .set(auth())
+      .send({ name: 'backend', color: '#2563eb' })
+      .expect(201);
+    const docs = await request(app)
+      .post('/v1/labels')
+      .set(auth())
+      .send({ name: 'docs', color: '#16a34a' })
+      .expect(201);
+
+    const clash = await request(app)
+      .patch(`/v1/labels/${docs.body.id}`)
+      .set(auth())
+      .send({ name: 'BACKEND' });
+    expectProblem(clash, 409);
+
+    // Renaming a label to its own name, in another case, is not a clash.
+    await request(app).patch(`/v1/labels/${backend.body.id}`).set(auth()).send({ name: 'Backend' }).expect(200);
+  });
+
+  it('scopes comments to their task', async () => {
+    const project = await request(app).post('/v1/projects').set(auth()).send({ name: 'Scoping' }).expect(201);
+    const first = await request(app)
+      .post(`/v1/projects/${project.body.id}/tasks`)
+      .set(auth())
+      .send({ title: 'First' })
+      .expect(201);
+    const second = await request(app)
+      .post(`/v1/projects/${project.body.id}/tasks`)
+      .set(auth())
+      .send({ title: 'Second' })
+      .expect(201);
+
+    const comment = await request(app)
+      .post(`/v1/tasks/${first.body.id}/comments`)
+      .set(auth())
+      .send({ body: 'On the first task' })
+      .expect(201);
+
+    // The same comment id under a different task is not found.
+    const crossTask = await request(app)
+      .patch(`/v1/tasks/${second.body.id}/comments/${comment.body.id}`)
+      .set(auth())
+      .send({ body: 'Moved' });
+    expectProblem(crossTask, 404);
+
+    const crossDelete = await request(app)
+      .delete(`/v1/tasks/${second.body.id}/comments/${comment.body.id}`)
+      .set(auth());
+    expectProblem(crossDelete, 404);
+
+    const unknownTask = await request(app)
+      .get('/v1/tasks/11111111-1111-4111-8111-111111111111/comments')
+      .set(auth());
+    expectProblem(unknownTask, 404);
   });
 
   it('seeds sample data idempotently', async () => {

@@ -6,7 +6,7 @@ import { db } from '../db/client.js';
 import { containsPattern, decodeCursor, olderThan, pageOf } from '../db/pagination.js';
 import { requireProject, requireTask } from '../db/reads.js';
 import { labels, taskLabels, tasks } from '../db/schema.js';
-import { notFound, unprocessable } from '../http/errors.js';
+import { notFound, serverError, unprocessable } from '../http/errors.js';
 import { labelsForTasks, presentTask, presentTaskRow } from '../http/present.js';
 import {
   createTaskSchema,
@@ -22,7 +22,7 @@ import { withValidation } from '../http/validate.js';
 import { bearerSecurity, jsonResponse, problemResponse, registry } from '../openapi/registry.js';
 import { commentsRouter } from './comments.js';
 
-export const tasksRouter = Router();
+export const tasksRouter = Router({ caseSensitive: true });
 
 registry.registerPath({
   method: 'get',
@@ -60,6 +60,7 @@ registry.registerPath({
     401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No project has this id.'),
+    415: problemResponse('The request body is not application/json.'),
     422: problemResponse('The request failed validation, or a label id does not exist.'),
   },
 });
@@ -96,6 +97,7 @@ registry.registerPath({
     401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No task has this id.'),
+    415: problemResponse('The request body is not application/json.'),
     422: problemResponse('The request failed validation, or a label id does not exist.'),
   },
 });
@@ -187,7 +189,7 @@ export const createTaskHandler = withValidation(
         })
         .returning();
       const row = inserted[0];
-      if (!row) throw notFound('Task was not created');
+      if (!row) throw serverError('Task was not created');
       if (labelIds.length > 0) {
         await tx.insert(taskLabels).values(labelIds.map((labelId) => ({ taskId: row.id, labelId })));
       }

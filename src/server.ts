@@ -12,6 +12,13 @@ const server = app.listen(config.PORT, '0.0.0.0', () => {
 
 let shuttingDown = false;
 
+// Without this, a failure to bind the port rejects as an unhandled 'error' event and
+// the process dies without a log line Unkey can show.
+server.on('error', (error: unknown) => {
+  logger.error({ err: error, port: config.PORT }, 'server error');
+  if (!shuttingDown) process.exit(1);
+});
+
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -25,6 +32,9 @@ async function shutdown(signal: string): Promise<void> {
 
   await new Promise<void>((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
+    // `close` stops new connections but waits on open ones. Without this, an idle
+    // keep-alive socket holds the process until the force timeout below fires.
+    server.closeIdleConnections();
   });
   await closeDb();
   logger.info('shutdown complete');
