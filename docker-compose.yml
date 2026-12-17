@@ -1,0 +1,20 @@
+# Local Postgres only. Unkey builds this app without a Dockerfile.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: projects
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d projects"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - projects_pg:/var/lib/postgresql/data
+
+volumes:
+  projects_pg:
