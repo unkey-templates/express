@@ -2,14 +2,14 @@
 
 ![Interactive API reference for projects, tasks, labels, and comments](docs/screenshot.png)
 
-**Live demo:** [express-web-grok-bot.unkey.app](https://express-web-grok-bot.unkey.app)
+**Live demo:** [express-web-workspace-templates.unkey.app](https://express-web-workspace-templates.unkey.app)
 
 A fork-ready Express 5 and TypeScript API for projects, tasks, labels, and comments. It stores data in Postgres with Drizzle, checks every path, query, and body with Zod, and publishes an OpenAPI 3.1 document generated from those same schemas. Interactive docs are at `/docs`. Errors use `application/problem+json` (RFC 9457). On Unkey, the gateway verifies API keys for `/v1` and forwards the caller in `X-Unkey-Principal`. This app does not store API keys.
 
-Use it as the base for an internal tracker, a backend for a web or mobile client, or a reference for how a small production API is put together: cursor pagination, filtering, structured logs, a health check that actually talks to the database, and a shutdown path that closes the HTTP server and the pool.
+Use it as the base for an internal tracker, a backend for a web or mobile client, or a reference for how a small production API is put together: cursor pagination, filtering, structured logs, a health check that reports the database without restarting the app when it is down, and a shutdown path that closes the HTTP server and the pool.
 
 - `GET /` returns the service name and links to `/docs`, `/openapi.json`, and `/healthz`
-- `GET /healthz` returns 200 JSON after a successful Postgres query
+- `GET /healthz` returns 200 JSON and reports whether Postgres answers (`database` is `up` or `down`)
 - `GET /openapi.json` is the OpenAPI 3.1 spec, and `GET /docs` renders it
 - `/v1` expects the gateway principal. Reads need `tasks.read`. Writes need `tasks.write`.
 - CRUD for projects, tasks, comments, and labels
@@ -38,29 +38,41 @@ GET routes require `tasks.read`. POST, PATCH, and DELETE require `tasks.write`. 
 
 ## Deploy to Unkey
 
-You need an Unkey workspace with a Compute plan.
+You need an Unkey workspace with a Compute plan. Unkey detects Node from `package.json` and `.nvmrc` and builds automatically. There is no Dockerfile. The build runs `npm run build`. The start command is `npm start`, which runs `node dist/server.js` and listens on `0.0.0.0` and `PORT` (Unkey sets `PORT` to 8080).
 
-[Fork this repository](https://github.com/unkey-templates/express/fork), then in the [Unkey dashboard](https://app.unkey.com) connect the fork to an app. Unkey detects Node from `package.json` and `.nvmrc` and builds automatically. There is no Dockerfile. The build runs `npm run build`. The start command is `npm start`, which runs `node dist/server.js` and listens on `0.0.0.0` and `PORT` (Unkey sets `PORT` to 8080).
+The server needs `DATABASE_URL` and exits on boot without it, so do these steps in order. The first deployment fails until the database is connected, and the last step deploys again.
+
+1. [Fork this repository](https://github.com/unkey-templates/express/fork). In the [Unkey dashboard](https://app.unkey.com), open **Projects** > **Create project**, pick **GitHub repository**, pick your fork, keep the build on Automatic, and choose **Deploy**.
+2. In **App settings** > **Environments**, set **Health check path** to `/healthz` on production and preview. In **App settings** > **Advanced**, set the OpenAPI spec path to `/openapi.json`.
+3. Connect PlanetScale Postgres (below), choosing **Connect**.
+4. Run the migrations (below).
+5. Add Key Auth on the v1 routes (below).
+6. On the app's **Deployments** page, choose **Create deployment** for production.
+
+When the deployment reaches `ready`, the deployment page shows your `unkey.app` domain. Every push to `main` ships to production, and every other branch gets a preview deployment.
 
 ### Connect PlanetScale Postgres
 
-In the app's connections, add your PlanetScale Postgres database. Name the pooled read-write variable `DATABASE_URL` and keep the direct variable `DATABASE_UNPOOLED_URL`.
+On the project's **Databases** page, create or connect a PlanetScale Postgres database, then connect it to the app with a branch for production and one for preview. Under **Advanced options**, set **Read-write URL** to `DATABASE_URL` and **Unpooled URL** to `DATABASE_UNPOOLED_URL`. Production has no live deployment yet, so the button says **Connect**, and the next production deployment gets the database.
 
 `DATABASE_URL` is the runtime URL. On PlanetScale Postgres it goes through PgBouncer on port 6432. The app opens that pool with prepared statements disabled so the transaction pooler can serve it. Migrations use `DATABASE_UNPOOLED_URL` when it is set, and `DATABASE_URL` otherwise. Schema changes need the direct connection on port 5432.
 
-The credential Unkey injects into a deployment cannot run DDL. Apply migrations yourself with a PlanetScale credential that can change schema (a role you create in PlanetScale, not the short-lived deployment credential):
+### Run the migrations
+
+The credential Unkey injects into a deployment cannot run DDL. Apply migrations yourself with a PlanetScale credential that can change schema (a role you create in PlanetScale, not the short-lived deployment credential). The seed opens `DATABASE_URL`, so set both URLs, or it falls back to your local `.env`:
 
 ```bash
-export DATABASE_UNPOOLED_URL='postgres://...'
+export DATABASE_URL='postgres://...:6432/...'
+export DATABASE_UNPOOLED_URL='postgres://...:5432/...'
 npm run db:migrate
 npm run db:seed
 ```
 
-The server does not migrate when it starts, and `npm run build` does not migrate.
+The server does not migrate when it starts, and `npm run build` does not migrate. Run the migrations against the preview branch too.
 
 ### Deploy from the terminal
 
-Prefer the terminal? The same setup with [Unkey CLI](https://www.unkey.com/docs/platform/cli/install) 2.1.1:
+Prefer the terminal? Steps 1 and 2 with [Unkey CLI](https://www.unkey.com/docs/platform/cli/install) 2.1.1:
 
 ```bash
 npm install -g unkey@2.1.1
@@ -71,23 +83,23 @@ unkey github install
 
 unkey projects create --name="Projects and Tasks" --slug=projects-tasks
 
-unkey apps create --project <project> --name web --slug web \
+unkey apps create --project=projects-tasks --name=web --slug=web \
   --git='{"repository":"<owner>/<repo>","defaultBranch":"main"}'
 
-unkey environments settings update --project <project> --app web --environment production \
-  --healthcheck='{"method":"GET","path":"/healthz"}' \
-  --openapi-spec-path=/openapi.json
-
-unkey environments settings update --project <project> --app web --environment preview \
-  --healthcheck='{"method":"GET","path":"/healthz"}' \
-  --openapi-spec-path=/openapi.json
-
-unkey deployments create --project <project> --app web --environment production
+for env in production preview; do
+  unkey environments settings update --project=projects-tasks --app=web --environment=$env \
+    --healthcheck='{"method":"GET","path":"/healthz"}' \
+    --openapi-spec-path=/openapi.json
+done
 ```
 
 `--openapi-spec-path=/openapi.json` tells the gateway where this app serves its spec, so request validation and spec diff can run against the document generated from the Zod schemas.
 
-When the deployment reaches `ready`, the deployment page shows your `unkey.app` domain. Every push to `main` ships to production, and every other branch gets a preview deployment.
+Connecting a database is not in the CLI, so connect PlanetScale in the dashboard, run the migrations, and add Key Auth. Then deploy:
+
+```bash
+unkey deployments create --project=projects-tasks --app=web --environment=production
+```
 
 ### Key Auth on the v1 routes
 
@@ -95,7 +107,7 @@ When the deployment reaches `ready`, the deployment page shows your `unkey.app` 
 
 The policy matches the literal prefix `/v1/`, so this app routes case-sensitively to keep its own paths and the policy's paths in step. Two kinds of traffic skip the gateway and can therefore carry any header, including a forged principal: private traffic from another app over an app connection, and anything that reaches the process directly, such as local development. Treat the principal header as trustworthy only on gateway traffic.
 
-Create a keyspace, the two permissions, and a key. The CLI still calls a keyspace an API. Use the id the create command prints (a keyspace id such as `ks_...`) as `--api-id` and in the policy.
+Create a keyspace, the two permissions, and a key. The CLI still calls a keyspace an API, and a keyspace has two ids. `unkey apis create` prints the API id (`api_...`), which `unkey keys create` takes as `--api-id`. The policy needs the keyspace id (`ks_...`), which is on the keyspace's Settings page in the dashboard.
 
 ```bash
 npm install -g unkey@2.1.1
@@ -106,7 +118,7 @@ unkey apis create --name="Projects and Tasks"
 unkey permissions create --name="Read tasks" --slug=tasks.read
 unkey permissions create --name="Write tasks" --slug=tasks.write
 
-unkey keys create --api-id=<keyspace id> --name="Editor" \
+unkey keys create --api-id=<api id> --name="Editor" \
   --external-id=user_123 \
   --permissions=tasks.read,tasks.write
 ```
@@ -118,10 +130,10 @@ Attach Key Auth to `/v1/` on production and preview, then redeploy. A policy cha
 ```bash
 POLICY='[{"name":"Key auth for /v1","enabled":true,"match":[{"path":{"path":{"prefix":"/v1/"}}}],"keyauth":{"keyspaces":["<keyspace id>"],"locations":[{"bearer":{}}],"credits":0}}]'
 
-unkey gateway policies set --project <project> --app web --environment production --policies "$POLICY"
-unkey gateway policies set --project <project> --app web --environment preview --policies "$POLICY"
+unkey gateway policies set --project=projects-tasks --app=web --environment=production --policies="$POLICY"
+unkey gateway policies set --project=projects-tasks --app=web --environment=preview --policies="$POLICY"
 
-unkey deployments create --project <project> --app web --environment production
+unkey deployments create --project=projects-tasks --app=web --environment=production
 ```
 
 Or in the dashboard: open the app, choose Policies, Add policy, type Key Auth, set the path prefix to `/v1/`, pick the keyspace, and save it for production and preview. Callers send `Authorization: Bearer` and the Unkey API key. The OpenAPI document describes that bearer scheme, which is what Scalar shows at `/docs`.
@@ -216,7 +228,7 @@ unkey whoami
 unkey workspace list    # if you have more than one, pick it with: unkey workspace switch <workspace-id>
 ```
 
-Then connect the repo, set the health check and OpenAPI path on production and preview, and deploy. Unkey detects Node and builds automatically.
+Then connect the repo and set the health check and OpenAPI path on production and preview. Unkey detects Node and builds automatically. The server exits on boot without `DATABASE_URL`, so do not deploy yet.
 
 ```bash
 # Once per workspace: prints a URL to install the Unkey GitHub App on your account or org.
@@ -224,18 +236,20 @@ unkey github install
 
 unkey projects create --name="Projects and Tasks" --slug=projects-tasks
 
-unkey apps create --project <project> --name web --slug web \
+unkey apps create --project=projects-tasks --name=web --slug=web \
   --git='{"repository":"<owner>/<repo>","defaultBranch":"main"}'
 
-unkey environments settings update --project <project> --app web --environment production \
-  --healthcheck='{"method":"GET","path":"/healthz"}' \
-  --openapi-spec-path=/openapi.json
+for env in production preview; do
+  unkey environments settings update --project=projects-tasks --app=web --environment=$env \
+    --healthcheck='{"method":"GET","path":"/healthz"}' \
+    --openapi-spec-path=/openapi.json
+done
+```
 
-unkey environments settings update --project <project> --app web --environment preview \
-  --healthcheck='{"method":"GET","path":"/healthz"}' \
-  --openapi-spec-path=/openapi.json
+Connecting PlanetScale is not in the CLI. Ask the operator to connect the database in the dashboard with variable names `DATABASE_URL` and `DATABASE_UNPOOLED_URL`, to run `npm run db:migrate` with their own PlanetScale credential, and to add the Key Auth policy on `/v1/`. Then deploy:
 
-unkey deployments create --project <project> --app web --environment production
+```bash
+unkey deployments create --project=projects-tasks --app=web --environment=production
 ```
 
 `deployments create` returns a deployment ID straight away. Poll it until `status` is `ready` (or `failed`, `cancelled`, `stopped`, `superseded`, `skipped`):
@@ -244,7 +258,7 @@ unkey deployments create --project <project> --app web --environment production
 unkey deployments get --deployment-id=<deployment-id> --json
 ```
 
-Remind the operator to run `npm run db:migrate` with their own PlanetScale credential before the new code expects new tables or columns.
+After that, remind the operator to run `npm run db:migrate` with their own PlanetScale credential before new code expects new tables or columns.
 
 **Verify.** Success means these exit 0. The deployment page and `deployments get` list the domains.
 
@@ -255,7 +269,7 @@ unkey healthcheck https://<your-domain>.unkey.app/openapi.json
 unkey healthcheck https://<your-domain>.unkey.app/docs
 ```
 
-**Rules for changes.** Keep `GET /healthz` returning 200 only when Postgres answers. Keep `npm start` listening on `0.0.0.0` and `PORT`. Keep `/openapi.json` generated from the Zod schemas that validate requests. Keep error bodies as `application/problem+json`. Do not add an API key table. The gateway verifies Unkey API keys and this app reads `X-Unkey-Principal`. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` returning 200 while the process can serve, with `database` reporting `up` or `down`. Never fail it on a database outage: Unkey restarts instances that fail the check, and a restart does not fix the database. Keep `npm start` listening on `0.0.0.0` and `PORT`. Keep `/openapi.json` generated from the Zod schemas that validate requests. Keep error bodies as `application/problem+json`. Do not add an API key table. The gateway verifies Unkey API keys and this app reads `X-Unkey-Principal`. Run the check commands above before you open a pull request.
 
 ## Learn more
 

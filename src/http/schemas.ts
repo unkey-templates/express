@@ -37,7 +37,7 @@ export const apiInfoSchema = z
 export const healthSchema = z
   .object({
     status: z.literal('ok'),
-    database: z.literal('up'),
+    database: z.enum(['up', 'down']),
   })
   .openapi('Health');
 

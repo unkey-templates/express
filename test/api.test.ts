@@ -1,8 +1,9 @@
 import SwaggerParser from '@apidevtools/swagger-parser';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../src/app.js';
+import { db } from '../src/db/client.js';
 import { seed } from '../src/db/seed.js';
 
 const app = createApp();
@@ -62,6 +63,16 @@ describe('meta', () => {
     const response = await request(app).get('/healthz').set('X-Request-Id', 'req_health_1').expect(200);
     expect(response.body).toEqual({ status: 'ok', database: 'up' });
     expect(response.headers['x-request-id']).toBe('req_health_1');
+  });
+
+  it('stays healthy and reports the database down when postgres fails', async () => {
+    const execute = vi.spyOn(db, 'execute').mockRejectedValueOnce(new Error('connection refused'));
+    try {
+      const response = await request(app).get('/healthz').expect(200);
+      expect(response.body).toEqual({ status: 'ok', database: 'down' });
+    } finally {
+      execute.mockRestore();
+    }
   });
 
   it('serves a valid OpenAPI 3.1 document', async () => {
