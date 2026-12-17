@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { Router } from 'express';
 
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission, TASKS_READ, TASKS_WRITE } from '../auth/middleware.js';
 import { db } from '../db/client.js';
 import { containsPattern, decodeCursor, olderThan, pageOf } from '../db/pagination.js';
 import { requireProject, requireTask } from '../db/reads.js';
@@ -38,7 +38,7 @@ registry.registerPath({
   responses: {
     200: jsonResponse('A page of tasks.', taskListSchema),
     400: problemResponse('The cursor is not valid.'),
-    401: problemResponse('Missing or invalid API key.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     404: problemResponse('No project has this id.'),
     422: problemResponse('A parameter failed validation.'),
   },
@@ -57,8 +57,8 @@ registry.registerPath({
   },
   responses: {
     201: jsonResponse('The created task.', taskSchema),
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can create tasks.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No project has this id.'),
     422: problemResponse('The request failed validation, or a label id does not exist.'),
   },
@@ -74,7 +74,7 @@ registry.registerPath({
   request: { params: taskIdParams },
   responses: {
     200: jsonResponse('The task.', taskSchema),
-    401: problemResponse('Missing or invalid API key.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     404: problemResponse('No task has this id.'),
     422: problemResponse('The task id is not a UUID.'),
   },
@@ -93,8 +93,8 @@ registry.registerPath({
   },
   responses: {
     200: jsonResponse('The updated task.', taskSchema),
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can update tasks.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No task has this id.'),
     422: problemResponse('The request failed validation, or a label id does not exist.'),
   },
@@ -111,8 +111,8 @@ registry.registerPath({
   request: { params: taskIdParams },
   responses: {
     204: { description: 'The task was deleted.' },
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can delete tasks.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No task has this id.'),
     422: problemResponse('The task id is not a UUID.'),
   },
@@ -200,6 +200,7 @@ export const createTaskHandler = withValidation(
 
 tasksRouter.get(
   '/:taskId',
+  requirePermission(TASKS_READ),
   withValidation({ params: taskIdParams }, async (_req, res, { params }) => {
     res.json(await presentTaskRow(await requireTask(params.taskId)));
   }),
@@ -207,7 +208,7 @@ tasksRouter.get(
 
 tasksRouter.patch(
   '/:taskId',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ params: taskIdParams, body: updateTaskSchema }, async (_req, res, { params, body }) => {
     await requireTask(params.taskId);
     const labelIds = body.labelIds === undefined ? undefined : await uniqueLabelIds(body.labelIds);
@@ -242,7 +243,7 @@ tasksRouter.patch(
 
 tasksRouter.delete(
   '/:taskId',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ params: taskIdParams }, async (_req, res, { params }) => {
     const deleted = await db.delete(tasks).where(eq(tasks.id, params.taskId)).returning({ id: tasks.id });
     if (!deleted[0]) throw notFound('Task not found');

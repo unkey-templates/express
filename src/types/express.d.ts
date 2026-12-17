@@ -1,9 +1,9 @@
-import type { ApiKeyPrincipal } from '../auth/middleware.js';
+import type { GatewayPrincipal } from '../auth/middleware.js';
 
 declare global {
   namespace Express {
     interface Request {
-      apiKey?: ApiKeyPrincipal;
+      principal?: GatewayPrincipal;
     }
   }
 }

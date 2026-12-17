@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, type SQL } from 'drizzle-orm';
 import { Router } from 'express';
 
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission, TASKS_READ, TASKS_WRITE } from '../auth/middleware.js';
 import { db } from '../db/client.js';
 import { containsPattern, decodeCursor, olderThan, pageOf } from '../db/pagination.js';
 import { requireLabel } from '../db/reads.js';
@@ -32,7 +32,7 @@ registry.registerPath({
   responses: {
     200: jsonResponse('A page of labels.', labelListSchema),
     400: problemResponse('The cursor is not valid.'),
-    401: problemResponse('Missing or invalid API key.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     422: problemResponse('A query parameter failed validation.'),
   },
 });
@@ -47,8 +47,8 @@ registry.registerPath({
   request: { body: { content: { 'application/json': { schema: createLabelSchema } } } },
   responses: {
     201: jsonResponse('The created label.', labelSchema),
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can create labels.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     409: problemResponse('A label with this name already exists.'),
     422: problemResponse('The body failed validation.'),
   },
@@ -64,7 +64,7 @@ registry.registerPath({
   request: { params: labelIdParams },
   responses: {
     200: jsonResponse('The label.', labelSchema),
-    401: problemResponse('Missing or invalid API key.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     404: problemResponse('No label has this id.'),
     422: problemResponse('The label id is not a UUID.'),
   },
@@ -83,8 +83,8 @@ registry.registerPath({
   },
   responses: {
     200: jsonResponse('The updated label.', labelSchema),
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can update labels.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No label has this id.'),
     409: problemResponse('A label with this name already exists.'),
     422: problemResponse('The request failed validation.'),
@@ -102,8 +102,8 @@ registry.registerPath({
   request: { params: labelIdParams },
   responses: {
     204: { description: 'The label was deleted.' },
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can delete labels.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No label has this id.'),
     422: problemResponse('The label id is not a UUID.'),
   },
@@ -111,6 +111,7 @@ registry.registerPath({
 
 labelsRouter.get(
   '/',
+  requirePermission(TASKS_READ),
   withValidation({ query: labelListQuerySchema }, async (_req, res, { query }) => {
     const filters: SQL[] = [];
     if (query.q) filters.push(ilike(labels.name, containsPattern(query.q)));
@@ -133,7 +134,7 @@ labelsRouter.get(
 
 labelsRouter.post(
   '/',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ body: createLabelSchema }, async (_req, res, { body }) => {
     try {
       const inserted = await db.insert(labels).values({ name: body.name, color: body.color }).returning();
@@ -149,6 +150,7 @@ labelsRouter.post(
 
 labelsRouter.get(
   '/:labelId',
+  requirePermission(TASKS_READ),
   withValidation({ params: labelIdParams }, async (_req, res, { params }) => {
     res.json(presentLabel(await requireLabel(params.labelId)));
   }),
@@ -156,7 +158,7 @@ labelsRouter.get(
 
 labelsRouter.patch(
   '/:labelId',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ params: labelIdParams, body: updateLabelSchema }, async (_req, res, { params, body }) => {
     await requireLabel(params.labelId);
     try {
@@ -180,7 +182,7 @@ labelsRouter.patch(
 
 labelsRouter.delete(
   '/:labelId',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ params: labelIdParams }, async (_req, res, { params }) => {
     const deleted = await db.delete(labels).where(eq(labels.id, params.labelId)).returning({ id: labels.id });
     if (!deleted[0]) throw notFound('Label not found');

@@ -6,11 +6,10 @@ import express from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 
-import { requireAuth } from './auth/middleware.js';
+import { requirePrincipal } from './auth/middleware.js';
 import { loadConfig } from './config.js';
 import { errorHandler, notFound, requestIdOf, sendProblem } from './http/errors.js';
 import { logger } from './logger.js';
-import { keysRouter } from './routes/keys.js';
 import { labelsRouter } from './routes/labels.js';
 import { metaRouter } from './routes/meta.js';
 import { projectsRouter } from './routes/projects.js';
@@ -89,8 +88,7 @@ export function createApp() {
   );
 
   const v1 = express.Router();
-  v1.use(requireAuth);
-  v1.use('/auth/keys', keysRouter);
+  v1.use(requirePrincipal);
   v1.use('/projects', projectsRouter);
   v1.use('/tasks', tasksRouter);
   v1.use('/labels', labelsRouter);

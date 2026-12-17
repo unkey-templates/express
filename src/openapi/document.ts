@@ -5,7 +5,6 @@ import { version } from '../version.js';
 import { registry } from './registry.js';
 
 import '../routes/meta.js';
-import '../routes/keys.js';
 import '../routes/projects.js';
 import '../routes/tasks.js';
 import '../routes/comments.js';
@@ -23,12 +22,11 @@ export function getOpenApiDocument(): OpenAPIObject {
       title: 'Projects & Tasks API',
       version,
       description:
-        'REST API for projects, tasks, labels, and comments. Authenticate with a bearer API key in the Authorization header. Interactive docs are at /docs.',
+        'REST API for projects, tasks, labels, and comments. On Unkey, send Authorization: Bearer and an Unkey API key. The gateway verifies it and forwards X-Unkey-Principal. Interactive docs are at /docs.',
     },
     servers: [{ url: '/', description: 'Current host' }],
     tags: [
       { name: 'Meta', description: 'Service info and health' },
-      { name: 'Auth', description: 'API keys' },
       { name: 'Projects', description: 'Project records' },
       { name: 'Tasks', description: 'Work tracked under a project' },
       { name: 'Comments', description: 'Discussion on a task' },

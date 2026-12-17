@@ -10,17 +10,14 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-export const apiKeyRoles = ['admin', 'reader'] as const;
 export const projectStatuses = ['active', 'archived'] as const;
 export const taskStatuses = ['todo', 'in_progress', 'done'] as const;
 export const taskPriorities = ['low', 'medium', 'high', 'urgent'] as const;
 
-export type ApiKeyRole = (typeof apiKeyRoles)[number];
 export type ProjectStatus = (typeof projectStatuses)[number];
 export type TaskStatus = (typeof taskStatuses)[number];
 export type TaskPriority = (typeof taskPriorities)[number];
 
-export const apiKeyRoleEnum = pgEnum('api_key_role', apiKeyRoles);
 export const projectStatusEnum = pgEnum('project_status', projectStatuses);
 export const taskStatusEnum = pgEnum('task_status', taskStatuses);
 export const taskPriorityEnum = pgEnum('task_priority', taskPriorities);
@@ -29,20 +26,6 @@ const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 };
-
-export const apiKeys = pgTable(
-  'api_keys',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    name: text('name').notNull(),
-    prefix: text('prefix').notNull(),
-    keyHash: text('key_hash').notNull(),
-    role: apiKeyRoleEnum('role').notNull().default('admin'),
-    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-    revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
-  },
-  (table) => [uniqueIndex('api_keys_prefix_unique').on(table.prefix)],
-);
 
 export const projects = pgTable(
   'projects',
@@ -117,7 +100,6 @@ export const comments = pgTable(
   (table) => [index('comments_task_list_idx').on(table.taskId, desc(table.createdAt), desc(table.id))],
 );
 
-export type ApiKeyRow = typeof apiKeys.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
 export type LabelRow = typeof labels.$inferSelect;
 export type TaskRow = typeof tasks.$inferSelect;

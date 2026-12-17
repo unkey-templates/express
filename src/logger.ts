@@ -7,7 +7,7 @@ const config = loadConfig();
 export const logger: Logger = pino({
   level: config.LOG_LEVEL,
   redact: {
-    paths: ['req.headers.authorization', 'req.headers.cookie'],
+    paths: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-unkey-principal"]'],
     remove: true,
   },
   ...(config.NODE_ENV === 'development'

@@ -1,4 +1,4 @@
-import { apiKeyRoles, projectStatuses, taskPriorities, taskStatuses } from '../db/schema.js';
+import { projectStatuses, taskPriorities, taskStatuses } from '../db/schema.js';
 import { z } from '../openapi/zod.js';
 
 const dateTime = z.string().openapi({ format: 'date-time', example: '2026-12-17T16:00:00.000Z' });
@@ -247,7 +247,13 @@ export const commentListQuerySchema = z
 export const createCommentSchema = z
   .object({
     body: z.string().trim().min(1).max(5000),
-    authorName: z.string().trim().min(1).max(80),
+    authorName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .optional()
+      .openapi({ description: 'Defaults to the principal subject when omitted.' }),
   })
   .strict()
   .openapi('CreateComment');
@@ -269,56 +275,6 @@ export const commentParams = z
     commentId: z.uuid(),
   })
   .openapi('CommentParams');
-
-export const apiKeySchema = z
-  .object({
-    id: z.uuid(),
-    name: z.string(),
-    prefix: z.string(),
-    role: z.enum(apiKeyRoles),
-    createdAt: dateTime,
-    revokedAt: dateTime.nullable(),
-  })
-  .openapi('ApiKey');
-
-export const apiKeyListSchema = z
-  .object({
-    data: z.array(apiKeySchema),
-    nextCursor: z.string().nullable(),
-    hasMore: z.boolean(),
-  })
-  .openapi('ApiKeyList');
-
-export const createdApiKeySchema = z
-  .object({
-    id: z.uuid(),
-    name: z.string(),
-    prefix: z.string(),
-    role: z.enum(apiKeyRoles),
-    createdAt: dateTime,
-    revokedAt: dateTime.nullable(),
-    key: z.string().openapi({
-      description: 'Full API key. This is the only response that includes it.',
-    }),
-  })
-  .openapi('CreatedApiKey');
-
-export const createApiKeySchema = z
-  .object({
-    name: z.string().trim().min(1).max(80),
-    role: z.enum(apiKeyRoles).optional(),
-  })
-  .strict()
-  .openapi('CreateApiKey');
-
-export const apiKeyIdParams = z.object({ keyId: z.uuid() }).openapi('ApiKeyIdParams');
-
-export const listQuerySchema = z
-  .object({
-    cursor: cursorField,
-    limit: limitField,
-  })
-  .openapi('ListQuery');
 
 export function nullableText(value: string | null | undefined): string | null {
   if (value === undefined || value === null) return null;

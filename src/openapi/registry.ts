@@ -10,7 +10,7 @@ registry.registerComponent('securitySchemes', 'bearerAuth', {
   scheme: 'bearer',
   bearerFormat: 'API key',
   description:
-    'API key in the Authorization header as a bearer token. Keys are stored as SHA-256 hashes and looked up by prefix.',
+    'Unkey API key. Callers send Authorization: Bearer and the key. The Unkey gateway verifies it and forwards X-Unkey-Principal.',
 });
 
 export const bearerSecurity = [{ bearerAuth: [] }];

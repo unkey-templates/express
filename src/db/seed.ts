@@ -1,6 +1,5 @@
-import { db, closeDb } from './client.js';
-import { DEMO_API_KEY, DEMO_API_KEY_ID, DEMO_API_KEY_PREFIX, hashApiKey } from '../auth/keys.js';
-import { apiKeys, comments, labels, projects, taskLabels, tasks } from './schema.js';
+import { closeDb, db } from './client.js';
+import { comments, labels, projects, taskLabels, tasks } from './schema.js';
 
 const PROJECT_ID = '00000000-0000-4000-8000-000000000010';
 const LABEL_BACKEND_ID = '00000000-0000-4000-8000-000000000020';
@@ -9,32 +8,7 @@ const TASK_SPEC_ID = '00000000-0000-4000-8000-000000000030';
 const TASK_SHIP_ID = '00000000-0000-4000-8000-000000000031';
 const COMMENT_ID = '00000000-0000-4000-8000-000000000040';
 
-export async function seedDemoKey(): Promise<void> {
-  await db
-    .insert(apiKeys)
-    .values({
-      id: DEMO_API_KEY_ID,
-      name: 'Local demo key',
-      prefix: DEMO_API_KEY_PREFIX,
-      keyHash: hashApiKey(DEMO_API_KEY),
-      role: 'admin',
-      revokedAt: null,
-    })
-    .onConflictDoUpdate({
-      target: apiKeys.id,
-      set: {
-        name: 'Local demo key',
-        prefix: DEMO_API_KEY_PREFIX,
-        keyHash: hashApiKey(DEMO_API_KEY),
-        role: 'admin',
-        revokedAt: null,
-      },
-    });
-}
-
 export async function seed(): Promise<void> {
-  await seedDemoKey();
-
   await db
     .insert(projects)
     .values({
@@ -98,7 +72,7 @@ const entry = process.argv[1] ?? '';
 if (entry.endsWith('seed.ts') || entry.endsWith('seed.js')) {
   seed()
     .then(async () => {
-      console.log('Seed complete. Demo key prefix:', DEMO_API_KEY_PREFIX);
+      console.log('Seed complete.');
       await closeDb();
     })
     .catch(async (error: unknown) => {

@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, type SQL } from 'drizzle-orm';
 import { Router } from 'express';
 
-import { requireAdmin } from '../auth/middleware.js';
+import { commentAuthor, requirePermission, TASKS_READ, TASKS_WRITE } from '../auth/middleware.js';
 import { db } from '../db/client.js';
 import { containsPattern, decodeCursor, olderThan, pageOf } from '../db/pagination.js';
 import { requireComment, requireTask } from '../db/reads.js';
@@ -33,7 +33,7 @@ registry.registerPath({
   responses: {
     200: jsonResponse('A page of comments.', commentListSchema),
     400: problemResponse('The cursor is not valid.'),
-    401: problemResponse('Missing or invalid API key.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     404: problemResponse('No task has this id.'),
     422: problemResponse('A parameter failed validation.'),
   },
@@ -52,8 +52,8 @@ registry.registerPath({
   },
   responses: {
     201: jsonResponse('The created comment.', commentSchema),
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can add comments.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No task has this id.'),
     422: problemResponse('The request failed validation.'),
   },
@@ -72,8 +72,8 @@ registry.registerPath({
   },
   responses: {
     200: jsonResponse('The updated comment.', commentSchema),
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can update comments.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No comment has this id on this task.'),
     422: problemResponse('The request failed validation.'),
   },
@@ -89,8 +89,8 @@ registry.registerPath({
   request: { params: commentParams },
   responses: {
     204: { description: 'The comment was deleted.' },
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can delete comments.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No comment has this id on this task.'),
     422: problemResponse('An id is not a UUID.'),
   },
@@ -98,6 +98,7 @@ registry.registerPath({
 
 commentsRouter.get(
   '/',
+  requirePermission(TASKS_READ),
   withValidation({ params: taskIdParams, query: commentListQuerySchema }, async (_req, res, { params, query }) => {
     await requireTask(params.taskId);
     const filters: SQL[] = [eq(comments.taskId, params.taskId)];
@@ -124,12 +125,12 @@ commentsRouter.get(
 
 commentsRouter.post(
   '/',
-  requireAdmin(),
-  withValidation({ params: taskIdParams, body: createCommentSchema }, async (_req, res, { params, body }) => {
+  requirePermission(TASKS_WRITE),
+  withValidation({ params: taskIdParams, body: createCommentSchema }, async (req, res, { params, body }) => {
     await requireTask(params.taskId);
     const inserted = await db
       .insert(comments)
-      .values({ taskId: params.taskId, body: body.body, authorName: body.authorName })
+      .values({ taskId: params.taskId, body: body.body, authorName: commentAuthor(req, body.authorName) })
       .returning();
     const row = inserted[0];
     if (!row) throw notFound('Comment was not created');
@@ -139,7 +140,7 @@ commentsRouter.post(
 
 commentsRouter.patch(
   '/:commentId',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ params: commentParams, body: updateCommentSchema }, async (_req, res, { params, body }) => {
     await requireComment(params.taskId, params.commentId);
     const updated = await db
@@ -159,7 +160,7 @@ commentsRouter.patch(
 
 commentsRouter.delete(
   '/:commentId',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ params: commentParams }, async (_req, res, { params }) => {
     const deleted = await db
       .delete(comments)

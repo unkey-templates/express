@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, or, type SQL } from 'drizzle-orm';
 import { Router } from 'express';
 
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission, TASKS_READ, TASKS_WRITE } from '../auth/middleware.js';
 import { db } from '../db/client.js';
 import { containsPattern, decodeCursor, olderThan, pageOf } from '../db/pagination.js';
 import { requireProject } from '../db/reads.js';
@@ -34,7 +34,7 @@ registry.registerPath({
   responses: {
     200: jsonResponse('A page of projects.', projectListSchema),
     400: problemResponse('The cursor is not valid.'),
-    401: problemResponse('Missing or invalid API key.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     422: problemResponse('A query parameter failed validation.'),
   },
 });
@@ -49,8 +49,8 @@ registry.registerPath({
   request: { body: { content: { 'application/json': { schema: createProjectSchema } } } },
   responses: {
     201: jsonResponse('The created project.', projectSchema),
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can create projects.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     422: problemResponse('The body failed validation.'),
   },
 });
@@ -65,7 +65,7 @@ registry.registerPath({
   request: { params: projectIdParams },
   responses: {
     200: jsonResponse('The project.', projectSchema),
-    401: problemResponse('Missing or invalid API key.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
     404: problemResponse('No project has this id.'),
     422: problemResponse('The project id is not a UUID.'),
   },
@@ -84,8 +84,8 @@ registry.registerPath({
   },
   responses: {
     200: jsonResponse('The updated project.', projectSchema),
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can update projects.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No project has this id.'),
     422: problemResponse('The request failed validation.'),
   },
@@ -102,8 +102,8 @@ registry.registerPath({
   request: { params: projectIdParams },
   responses: {
     204: { description: 'The project was deleted.' },
-    401: problemResponse('Missing or invalid API key.'),
-    403: problemResponse('Only admin keys can delete projects.'),
+    401: problemResponse('X-Unkey-Principal is missing or malformed.'),
+    403: problemResponse('The key is missing tasks.write.'),
     404: problemResponse('No project has this id.'),
     422: problemResponse('The project id is not a UUID.'),
   },
@@ -111,6 +111,7 @@ registry.registerPath({
 
 projectsRouter.get(
   '/',
+  requirePermission(TASKS_READ),
   withValidation({ query: projectListQuerySchema }, async (_req, res, { query }) => {
     const filters: SQL[] = [];
     if (query.status) filters.push(eq(projects.status, query.status));
@@ -139,7 +140,7 @@ projectsRouter.get(
 
 projectsRouter.post(
   '/',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ body: createProjectSchema }, async (_req, res, { body }) => {
     const inserted = await db
       .insert(projects)
@@ -157,6 +158,7 @@ projectsRouter.post(
 
 projectsRouter.get(
   '/:projectId',
+  requirePermission(TASKS_READ),
   withValidation({ params: projectIdParams }, async (_req, res, { params }) => {
     res.json(presentProject(await requireProject(params.projectId)));
   }),
@@ -164,7 +166,7 @@ projectsRouter.get(
 
 projectsRouter.patch(
   '/:projectId',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ params: projectIdParams, body: updateProjectSchema }, async (_req, res, { params, body }) => {
     await requireProject(params.projectId);
     const updated = await db
@@ -185,7 +187,7 @@ projectsRouter.patch(
 
 projectsRouter.delete(
   '/:projectId',
-  requireAdmin(),
+  requirePermission(TASKS_WRITE),
   withValidation({ params: projectIdParams }, async (_req, res, { params }) => {
     const deleted = await db.delete(projects).where(eq(projects.id, params.projectId)).returning({ id: projects.id });
     if (!deleted[0]) throw notFound('Project not found');
@@ -193,5 +195,5 @@ projectsRouter.delete(
   }),
 );
 
-projectsRouter.get('/:projectId/tasks', listTasksHandler);
-projectsRouter.post('/:projectId/tasks', requireAdmin(), createTaskHandler);
+projectsRouter.get('/:projectId/tasks', requirePermission(TASKS_READ), listTasksHandler);
+projectsRouter.post('/:projectId/tasks', requirePermission(TASKS_WRITE), createTaskHandler);

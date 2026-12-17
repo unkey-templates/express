@@ -2,14 +2,34 @@ import SwaggerParser from '@apidevtools/swagger-parser';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 
-import { DEMO_API_KEY, DEMO_API_KEY_PREFIX, extractPrefix } from '../src/auth/keys.js';
 import { createApp } from '../src/app.js';
 import { seed } from '../src/db/seed.js';
 
 const app = createApp();
 
-function auth(key = DEMO_API_KEY): { Authorization: string } {
-  return { Authorization: `Bearer ${key}` };
+function principalHeader(permissions: string[], subject = 'user_123'): string {
+  return JSON.stringify({
+    version: 'v1',
+    subject,
+    type: 'API_KEY',
+    identity: { externalId: subject, meta: {} },
+    source: {
+      key: {
+        keyId: 'key_test',
+        keySpaceId: 'ks_test',
+        name: 'Test key',
+        expiresAt: 0,
+        credits: 41,
+        meta: {},
+        roles: ['editor'],
+        permissions,
+      },
+    },
+  });
+}
+
+function auth(permissions: string[] = ['tasks.read', 'tasks.write']): { 'X-Unkey-Principal': string } {
+  return { 'X-Unkey-Principal': principalHeader(permissions) };
 }
 
 function expectProblem(response: request.Response, status: number): void {
@@ -56,8 +76,6 @@ describe('meta', () => {
     for (const path of [
       '/',
       '/healthz',
-      '/v1/auth/keys',
-      '/v1/auth/keys/{keyId}',
       '/v1/projects',
       '/v1/projects/{projectId}',
       '/v1/projects/{projectId}/tasks',
@@ -87,47 +105,40 @@ describe('meta', () => {
   });
 });
 
-describe('auth', () => {
-  it('rejects missing and invalid keys', async () => {
+describe('principal', () => {
+  it('rejects a missing or malformed X-Unkey-Principal header', async () => {
     const missing = await request(app).get('/v1/projects');
     expectProblem(missing, 401);
+    expect(missing.body.detail).toMatch(/missing/i);
 
-    const bad = await request(app).get('/v1/projects').set(auth('ptk_00000000_' + 'ab'.repeat(24)));
-    expectProblem(bad, 401);
+    const malformed = await request(app).get('/v1/projects').set('X-Unkey-Principal', '{');
+    expectProblem(malformed, 401);
 
-    const scheme = await request(app).get('/v1/projects').set('Authorization', 'Token nope');
-    expectProblem(scheme, 401);
+    const incomplete = await request(app).get('/v1/projects').set('X-Unkey-Principal', JSON.stringify({ version: 'v1' }));
+    expectProblem(incomplete, 401);
   });
 
-  it('accepts the seeded demo key and can issue a reader key', async () => {
-    expect(extractPrefix(DEMO_API_KEY)).toBe(DEMO_API_KEY_PREFIX);
-
-    await request(app).get('/v1/projects').set(auth()).expect(200);
-
-    const created = await request(app)
-      .post('/v1/auth/keys')
+  it('allows reads with tasks.read and rejects writes', async () => {
+    const project = await request(app)
+      .post('/v1/projects')
       .set(auth())
-      .send({ name: 'Read only', role: 'reader' })
+      .send({ name: 'Readable' })
       .expect(201);
 
-    expect(created.body.key).toMatch(/^ptk_[a-f0-9]{8}_[a-f0-9]{48}$/);
-    expect(created.body.role).toBe('reader');
-    expect(created.body.prefix.length).toBeGreaterThan(0);
+    await request(app).get('/v1/projects').set(auth(['tasks.read'])).expect(200);
+    await request(app).get(`/v1/projects/${project.body.id}`).set(auth(['tasks.read'])).expect(200);
+    await request(app).get(`/v1/projects/${project.body.id}/tasks`).set(auth(['tasks.read'])).expect(200);
+    await request(app).get('/v1/labels').set(auth(['tasks.read'])).expect(200);
 
-    const listed = await request(app).get('/v1/auth/keys').set(auth()).expect(200);
-    expect(listed.text).not.toContain(created.body.key);
-    expect(listed.body.data.some((row: { id: string }) => row.id === created.body.id)).toBe(true);
-
-    const reader = created.body.key as string;
-    await request(app).get('/v1/projects').set(auth(reader)).expect(200);
-    const denied = await request(app).post('/v1/projects').set(auth(reader)).send({ name: 'Nope' });
-    expectProblem(denied, 403);
-    const deniedKeys = await request(app).get('/v1/auth/keys').set(auth(reader));
-    expectProblem(deniedKeys, 403);
-
-    await request(app).delete(`/v1/auth/keys/${created.body.id}`).set(auth()).expect(204);
-    const revoked = await request(app).get('/v1/projects').set(auth(reader));
-    expectProblem(revoked, 401);
+    const deniedPost = await request(app).post('/v1/projects').set(auth(['tasks.read'])).send({ name: 'Nope' });
+    expectProblem(deniedPost, 403);
+    const deniedPatch = await request(app)
+      .patch(`/v1/projects/${project.body.id}`)
+      .set(auth(['tasks.read']))
+      .send({ name: 'Nope' });
+    expectProblem(deniedPatch, 403);
+    const deniedDelete = await request(app).delete(`/v1/projects/${project.body.id}`).set(auth(['tasks.read']));
+    expectProblem(deniedDelete, 403);
   });
 });
 
@@ -209,6 +220,13 @@ describe('projects, tasks, labels, and comments', () => {
       .send({ body: 'Looks good', authorName: 'Ada' })
       .expect(201);
 
+    const defaultAuthor = await request(app)
+      .post(`/v1/tasks/${task.body.id}/comments`)
+      .set(auth())
+      .send({ body: 'From the principal' })
+      .expect(201);
+    expect(defaultAuthor.body.authorName).toBe('user_123');
+
     const edited = await request(app)
       .patch(`/v1/tasks/${task.body.id}/comments/${comment.body.id}`)
       .set(auth())
@@ -217,7 +235,7 @@ describe('projects, tasks, labels, and comments', () => {
     expect(edited.body.body).toBe('Looks great');
 
     const comments = await request(app).get(`/v1/tasks/${task.body.id}/comments`).set(auth()).expect(200);
-    expect(comments.body.data).toHaveLength(1);
+    expect(comments.body.data).toHaveLength(2);
 
     await request(app).delete(`/v1/tasks/${task.body.id}/comments/${comment.body.id}`).set(auth()).expect(204);
     const missingComment = await request(app).delete(`/v1/tasks/${task.body.id}/comments/${comment.body.id}`).set(auth());

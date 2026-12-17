@@ -1,77 +1,107 @@
-import { and, eq, isNull } from 'drizzle-orm';
-import type { Request, RequestHandler, Response } from 'express';
+import type { Request, RequestHandler } from 'express';
 
-import { db } from '../db/client.js';
-import { apiKeys, type ApiKeyRole } from '../db/schema.js';
 import { forbidden, unauthorized } from '../http/errors.js';
-import { dummyKeyHash, extractPrefix, hashApiKey, hashesEqual } from './keys.js';
 
-export type ApiKeyPrincipal = {
-  id: string;
-  name: string;
-  role: ApiKeyRole;
-  prefix: string;
+export const TASKS_READ = 'tasks.read';
+export const TASKS_WRITE = 'tasks.write';
+
+export type GatewayPrincipal = {
+  subject: string;
+  keyId: string;
+  keySpaceId: string;
+  keyName: string | null;
+  roles: string[];
+  permissions: string[];
 };
 
-export async function requireAuth(req: Request, _res: Response, next: (error?: unknown) => void): Promise<void> {
+type PrincipalKey = {
+  keyId?: unknown;
+  keySpaceId?: unknown;
+  name?: unknown;
+  roles?: unknown;
+  permissions?: unknown;
+};
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+export function parsePrincipal(header: string): GatewayPrincipal {
+  let parsed: unknown;
   try {
-    const header = req.header('authorization');
-    if (!header) {
-      next(unauthorized('A bearer API key is required'));
+    parsed = JSON.parse(header);
+  } catch {
+    throw unauthorized('X-Unkey-Principal is malformed');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw unauthorized('X-Unkey-Principal is malformed');
+  }
+
+  const body = parsed as { version?: unknown; subject?: unknown; source?: { key?: PrincipalKey } };
+  const key = body.source?.key;
+  if (body.version !== 'v1' || typeof body.subject !== 'string' || body.subject.length === 0) {
+    throw unauthorized('X-Unkey-Principal is malformed');
+  }
+  if (!key || typeof key.keyId !== 'string' || key.keyId.length === 0 || typeof key.keySpaceId !== 'string' || key.keySpaceId.length === 0) {
+    throw unauthorized('X-Unkey-Principal is malformed');
+  }
+
+  const roles = key.roles === undefined ? [] : key.roles;
+  const permissions = key.permissions === undefined ? [] : key.permissions;
+  if (!isStringArray(roles) || !isStringArray(permissions)) {
+    throw unauthorized('X-Unkey-Principal is malformed');
+  }
+  if (key.name !== undefined && typeof key.name !== 'string') {
+    throw unauthorized('X-Unkey-Principal is malformed');
+  }
+
+  return {
+    subject: body.subject,
+    keyId: key.keyId,
+    keySpaceId: key.keySpaceId,
+    keyName: typeof key.name === 'string' && key.name.length > 0 ? key.name : null,
+    roles,
+    permissions,
+  };
+}
+
+export function requirePrincipal(req: Request, _res: unknown, next: (error?: unknown) => void): void {
+  try {
+    const header = req.headers['x-unkey-principal'];
+    if (header === undefined) {
+      next(unauthorized('X-Unkey-Principal is missing'));
       return;
     }
-
-    const match = /^Bearer\s+(\S+)$/i.exec(header);
-    const token = match?.[1];
-    if (!token) {
-      next(unauthorized('Authorization must use the Bearer scheme'));
+    if (typeof header !== 'string' || header.length === 0) {
+      next(unauthorized('X-Unkey-Principal is malformed'));
       return;
     }
-
-    const prefix = extractPrefix(token);
-    const actual = hashApiKey(token);
-    if (!prefix) {
-      hashesEqual(actual, dummyKeyHash());
-      next(unauthorized('Invalid API key'));
-      return;
-    }
-
-    const rows = await db
-      .select({
-        id: apiKeys.id,
-        name: apiKeys.name,
-        role: apiKeys.role,
-        prefix: apiKeys.prefix,
-        keyHash: apiKeys.keyHash,
-      })
-      .from(apiKeys)
-      .where(and(eq(apiKeys.prefix, prefix), isNull(apiKeys.revokedAt)))
-      .limit(1);
-
-    const row = rows[0];
-    const matches = hashesEqual(actual, row?.keyHash ?? dummyKeyHash());
-    if (!row || !matches) {
-      next(unauthorized('Invalid API key'));
-      return;
-    }
-
-    req.apiKey = { id: row.id, name: row.name, role: row.role, prefix: row.prefix };
+    req.principal = parsePrincipal(header);
     next();
   } catch (error) {
     next(error);
   }
 }
 
-export function requireAdmin(): RequestHandler {
+export function requirePermission(permission: string): RequestHandler {
   return (req, _res, next) => {
-    if (!req.apiKey) {
-      next(unauthorized('A bearer API key is required'));
+    if (!req.principal) {
+      next(unauthorized('X-Unkey-Principal is missing'));
       return;
     }
-    if (req.apiKey.role !== 'admin') {
-      next(forbidden('This API key is not allowed to change data'));
+    if (!req.principal.permissions.includes(permission)) {
+      next(forbidden(`Missing permission ${permission}`));
       return;
     }
     next();
   };
+}
+
+export function commentAuthor(req: Request, explicit?: string): string {
+  const provided = explicit?.trim();
+  if (provided) return provided;
+  const principal = req.principal;
+  if (!principal) throw unauthorized('X-Unkey-Principal is missing');
+  return (principal.subject || principal.keyName || principal.keyId).slice(0, 80);
 }

@@ -3,13 +3,12 @@ import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { labels, taskLabels, type CommentRow, type LabelRow, type ProjectRow, type TaskRow } from '../db/schema.js';
 import type { z } from '../openapi/zod.js';
-import type { apiKeySchema, commentSchema, labelSchema, projectSchema, taskSchema } from './schemas.js';
+import type { commentSchema, labelSchema, projectSchema, taskSchema } from './schemas.js';
 
 type ProjectJson = z.infer<typeof projectSchema>;
 type LabelJson = z.infer<typeof labelSchema>;
 type TaskJson = z.infer<typeof taskSchema>;
 type CommentJson = z.infer<typeof commentSchema>;
-type ApiKeyJson = z.infer<typeof apiKeySchema>;
 
 function iso(value: Date): string {
   return value.toISOString();
@@ -57,24 +56,6 @@ export function presentTask(row: TaskRow, taskLabelList: LabelJson[]): TaskJson 
     labels: [...taskLabelList].sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id)),
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
-  };
-}
-
-export function presentApiKey(row: {
-  id: string;
-  name: string;
-  prefix: string;
-  role: ApiKeyJson['role'];
-  createdAt: Date;
-  revokedAt: Date | null;
-}): ApiKeyJson {
-  return {
-    id: row.id,
-    name: row.name,
-    prefix: row.prefix,
-    role: row.role,
-    createdAt: iso(row.createdAt),
-    revokedAt: row.revokedAt ? iso(row.revokedAt) : null,
   };
 }
 

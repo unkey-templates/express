@@ -4,15 +4,15 @@
 
 **Live demo:** [express-web-grok-bot.unkey.app](https://express-web-grok-bot.unkey.app)
 
-A fork-ready Express 5 and TypeScript API for projects, tasks, labels, and comments. It stores data in Postgres with Drizzle, checks every path, query, and body with Zod, and publishes an OpenAPI 3.1 document generated from those same schemas. Interactive docs are at `/docs`. Errors use `application/problem+json` (RFC 9457). Callers authenticate with bearer API keys that are stored as SHA-256 hashes and looked up by prefix.
+A fork-ready Express 5 and TypeScript API for projects, tasks, labels, and comments. It stores data in Postgres with Drizzle, checks every path, query, and body with Zod, and publishes an OpenAPI 3.1 document generated from those same schemas. Interactive docs are at `/docs`. Errors use `application/problem+json` (RFC 9457). On Unkey, the gateway verifies API keys for `/v1` and forwards the caller in `X-Unkey-Principal`. This app does not store API keys.
 
 Use it as the base for an internal tracker, a backend for a web or mobile client, or a reference for how a small production API is put together: cursor pagination, filtering, structured logs, a health check that actually talks to the database, and a shutdown path that closes the HTTP server and the pool.
 
 - `GET /` returns the service name and links to `/docs`, `/openapi.json`, and `/healthz`
 - `GET /healthz` returns 200 JSON after a successful Postgres query
 - `GET /openapi.json` is the OpenAPI 3.1 spec, and `GET /docs` renders it
-- Send `Authorization: Bearer` and the API key on every `/v1` route
-- CRUD for projects, tasks, comments, and labels, plus create, list, and revoke for API keys
+- `/v1` expects the gateway principal. Reads need `tasks.read`. Writes need `tasks.write`.
+- CRUD for projects, tasks, comments, and labels
 - Cursor pagination (`cursor`, `limit`, `nextCursor`, `hasMore`) and filters (`status`, `priority`, `label`, `q`)
 
 ## API
@@ -29,25 +29,12 @@ Use it as the base for an internal tracker, a backend for a web or mobile client
 | PATCH, DELETE | `/v1/tasks/:taskId/comments/:commentId` | Edit or delete a comment. |
 | GET, POST | `/v1/labels` | List or create labels. Names are unique, ignoring case. |
 | GET, PATCH, DELETE | `/v1/labels/:labelId` | Read, update, or delete a label. |
-| GET, POST | `/v1/auth/keys` | List or create API keys. Admin keys only. |
-| DELETE | `/v1/auth/keys/:keyId` | Revoke a key. Admin keys only. |
 
 List responses look like `{ "data": [], "nextCursor": null, "hasMore": false }`. Pass `nextCursor` back as `cursor` to read the next page. `limit` defaults to 20 and maxes out at 100.
 
-Keys have a role. `admin` can change data and manage keys. `reader` can call GET routes and receives 403 on writes. A missing or unknown key receives 401. Validation failures receive 422. Unknown records receive 404. A duplicate label name receives 409. Every one of those responses is `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, `requestId`, and `errors`.
+GET routes require `tasks.read`. POST, PATCH, and DELETE require `tasks.write`. A missing or malformed `X-Unkey-Principal` receives 401. A key that lacks the permission receives 403. Validation failures receive 422. Unknown records receive 404. A duplicate label name receives 409. Every one of those responses is `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, `requestId`, and `errors`.
 
-`npm run db:seed` inserts a demo admin key for local and test databases. It is safe to run again. The plaintext key is:
-
-```text
-ptk_4f8c1a2b_c0ffee0123456789abcdef0123456789abcdef0123456789
-```
-
-```bash
-curl -s http://127.0.0.1:8080/v1/projects \
-  -H "Authorization: Bearer ptk_4f8c1a2b_c0ffee0123456789abcdef0123456789abcdef0123456789"
-```
-
-Create a new key before you point this API at anything besides your own machine. The seed key is there so local curl, tests, and the docs examples work on a freshly migrated database.
+`npm run db:seed` inserts a sample project, labels, tasks, and a comment. It is safe to run again. It does not create API keys.
 
 ## Deploy to Unkey
 
@@ -102,6 +89,41 @@ unkey deployments create --project <project> --app web --environment production
 
 When the deployment reaches `ready`, the deployment page shows your `unkey.app` domain. Every push to `main` ships to production, and every other branch gets a preview deployment.
 
+### Key Auth on `/v1`
+
+`/`, `/healthz`, `/openapi.json`, and `/docs` stay public. The Unkey gateway protects `/v1/*` with a Key Auth policy. Invalid, missing, or rate-limited keys are rejected with 401, 403, or 429 before Express sees them. The gateway strips client-supplied `X-Unkey-*` headers and sets one `X-Unkey-Principal` JSON header. This app reads that header and checks `tasks.read` or `tasks.write`. Postgres does not store API keys.
+
+Create a keyspace, the two permissions, and a key. The CLI still calls a keyspace an API. Use the id the create command prints (a keyspace id such as `ks_...`) as `--api-id` and in the policy.
+
+```bash
+npm install -g unkey@2.1.1
+unkey login
+
+unkey apis create --name="Projects and Tasks"
+
+unkey permissions create --name="Read tasks" --slug=tasks.read
+unkey permissions create --name="Write tasks" --slug=tasks.write
+
+unkey keys create --api-id=<keyspace id> --name="Editor" \
+  --external-id=user_123 \
+  --permissions=tasks.read,tasks.write
+```
+
+In the dashboard, the same steps are Keyspaces (APIs), then Permissions, then a key in that keyspace with `tasks.read` and `tasks.write`.
+
+Attach Key Auth to `/v1/` on production and preview, then redeploy. A policy change applies on the next deployment. `credits` is 0 so a successful check does not spend credits.
+
+```bash
+POLICY='[{"name":"Key auth for /v1","enabled":true,"match":[{"path":{"path":{"prefix":"/v1/"}}}],"keyauth":{"keyspaces":["<keyspace id>"],"locations":[{"bearer":{}}],"credits":0}}]'
+
+unkey gateway policies set --project <project> --app web --environment production --policies "$POLICY"
+unkey gateway policies set --project <project> --app web --environment preview --policies "$POLICY"
+
+unkey deployments create --project <project> --app web --environment production
+```
+
+Or in the dashboard: open the app, choose Policies, Add policy, type Key Auth, set the path prefix to `/v1/`, pick the keyspace, and save it for production and preview. Callers send `Authorization: Bearer` and the Unkey API key. The OpenAPI document describes that bearer scheme, which is what Scalar shows at `/docs`.
+
 ## Run it locally
 
 Needs Node.js 26.15.0 (see `.nvmrc` and `engines.node`) and Postgres. `docker compose up -d` starts Postgres 17 with the user, password, and database from `.env.example`.
@@ -115,6 +137,13 @@ npm run dev
 ```
 
 Open http://127.0.0.1:8080/docs
+
+Locally there is no gateway, so `/v1` reads `X-Unkey-Principal` from the client. That header is trustworthy only after the Unkey gateway has stripped anything the caller sent and set the header itself. On your machine anyone who can reach the port can send a fake principal. Use it for local curl and tests. To verify real keys locally, run Frontline in front of this app: [Local development with the gateway](https://www.unkey.com/docs/compute/gateway/local-development).
+
+```bash
+curl -s http://127.0.0.1:8080/v1/projects \
+  -H 'X-Unkey-Principal: {"version":"v1","subject":"user_123","type":"API_KEY","source":{"key":{"keyId":"key_local","keySpaceId":"ks_local","name":"Local","roles":[],"permissions":["tasks.read","tasks.write"]}}}'
+```
 
 Run the same checks CI runs:
 
@@ -224,7 +253,7 @@ unkey healthcheck https://<your-domain>.unkey.app/openapi.json
 unkey healthcheck https://<your-domain>.unkey.app/docs
 ```
 
-**Rules for changes.** Keep `GET /healthz` returning 200 only when Postgres answers. Keep `npm start` listening on `0.0.0.0` and `PORT`. Keep `/openapi.json` generated from the Zod schemas that validate requests. Keep error bodies as `application/problem+json`. Keep API keys hashed. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` returning 200 only when Postgres answers. Keep `npm start` listening on `0.0.0.0` and `PORT`. Keep `/openapi.json` generated from the Zod schemas that validate requests. Keep error bodies as `application/problem+json`. Do not add an API key table. The gateway verifies Unkey API keys and this app reads `X-Unkey-Principal`. Run the check commands above before you open a pull request.
 
 ## Learn more
 
