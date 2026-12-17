@@ -128,7 +128,7 @@ Or in the dashboard: open the app, choose Policies, Add policy, type Key Auth, s
 
 ## Run it locally
 
-Needs Node.js 26.15.0 (see `.nvmrc` and `engines.node`) and Postgres. `docker compose up -d` starts Postgres 17 with the user, password, and database from `.env.example`.
+Needs Node.js 26.15.1 (see `.nvmrc` and `engines.node`) and Postgres. `docker compose up -d` starts Postgres 17 with the user, password, and database from `.env.example`.
 
 ```bash
 cp .env.example .env
@@ -190,7 +190,7 @@ Add variables per environment in the dashboard under **App settings** > **Enviro
 ├── test/                  # Vitest + supertest against Postgres
 ├── scripts/smoke.sh
 ├── docker-compose.yml     # local Postgres only
-├── .nvmrc                 # Node 26.15.0
+├── .nvmrc                 # Node 26.15.1
 └── .github/workflows/ci.yml
 ```
 

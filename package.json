@@ -6,7 +6,7 @@
   "description": "Projects and tasks REST API on Express 5, TypeScript, Drizzle, and Postgres.",
   "type": "module",
   "engines": {
-    "node": "26.15.0"
+    "node": "26.15.1"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
