@@ -11,11 +11,21 @@ npm ci
 npm run lint && npm run typecheck && npm test && npm run build
 ```
 
-**Check the container the way Unkey runs it.** Needs Docker. Prints `OK   / 200` and `OK   /healthz 200`, or exits non-zero with the container logs.
+**Check the server the way Unkey runs it.** Build, start on port 8080, and confirm `/` and `/healthz` return 200.
 
 ```bash
-./scripts/smoke.sh
+npm run build
+PORT=8080 npm start
 ```
+
+In another terminal:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/healthz
+```
+
+Both lines must be `200`.
 
 **Deploy.** Needs Unkey CLI 2.1.1 and a CLI session from `unkey login`. The login is OAuth in the browser, so a human has to approve it: run `unkey login --no-browser`, hand them the printed URL, and wait for `Signed in.`. Then confirm the workspace before you deploy:
 
@@ -24,22 +34,22 @@ unkey whoami
 unkey workspace list    # if you have more than one, pick it with: unkey workspace switch <workspace-id>
 ```
 
-Then:
+Then connect the repo to an app, set the health check, and deploy. Unkey detects Node from `package.json` and `.nvmrc` and builds automatically, no Dockerfile needed.
 
 ```bash
 # Once per workspace: prints a URL to install the Unkey GitHub App on your account or org.
 unkey github install
 
-unkey projects create --name="Express" --slug=express
-unkey apps create --project=express --name=Web --slug=web \
-  --git='{"repository":"<your-github-user>/express","defaultBranch":"main"}'
+unkey apps create --project <project> --name web --slug web \
+  --git='{"repository":"<owner>/<repo>","defaultBranch":"main"}'
 
-for env in production preview; do
-  unkey environments settings update --project=express --app=web --environment=$env \
-    --dockerfile=Dockerfile --healthcheck='{"method":"GET","path":"/healthz"}'
-done
+unkey environments settings update --project <project> --app web --environment production \
+  --healthcheck='{"method":"GET","path":"/healthz"}'
 
-unkey deployments create --project=express --app=web --environment=production
+unkey environments settings update --project <project> --app web --environment preview \
+  --healthcheck='{"method":"GET","path":"/healthz"}'
+
+unkey deployments create --project <project> --app web --environment production
 ```
 
 `deployments create` returns a deployment ID straight away. Poll it until `status` is `ready` (or `failed`, `cancelled`, `stopped`, `superseded`, `skipped`):
@@ -55,4 +65,4 @@ unkey healthcheck https://<your-domain>.unkey.app/
 unkey healthcheck https://<your-domain>.unkey.app/healthz
 ```
 
-**Rules for changes.** Keep `GET /healthz` cheap and returning 200. Keep listening on `0.0.0.0` and `PORT`. Keep the Dockerfile at the repository root. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` cheap and returning 200. Keep listening on `0.0.0.0` and `PORT`. Keep Node.js 26.15.0 in `.nvmrc` and `engines.node`. Do not add a Dockerfile. Run the check commands above before you open a pull request.

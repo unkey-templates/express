@@ -4,7 +4,7 @@ import { loadConfig } from "./config.js";
 const config = loadConfig();
 const app = createApp(config);
 
-// Listen on 0.0.0.0 so the Unkey gateway can reach the container.
+// Listen on 0.0.0.0 so the Unkey gateway can reach this process.
 const server = app.listen(config.port, "0.0.0.0", () => {
   console.log(`listening on :${String(config.port)}`);
 });

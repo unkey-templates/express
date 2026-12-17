@@ -27,10 +27,43 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  container:
+  smoke:
     runs-on: ubuntu-latest
-    needs: check
     steps:
       - uses: actions/checkout@v7
-      - name: Build image and smoke test / and /healthz
-        run: ./scripts/smoke.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Start the app and check / and /healthz
+        run: |
+          set -euo pipefail
+          set -m
+          PORT=8080 npm start > /tmp/server.log 2>&1 &
+          pid=$!
+          cleanup() {
+            # Kill the process group first so Node does not outlive npm.
+            kill -- -"$pid" >/dev/null 2>&1 || true
+            kill "$pid" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          for path in / /healthz; do
+            ok=""
+            code=""
+            for _ in $(seq 1 30); do
+              code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080${path}" || true)"
+              if [ "$code" = "200" ]; then
+                ok=1
+                break
+              fi
+              sleep 1
+            done
+            if [ -z "$ok" ]; then
+              echo "FAIL ${path} (last status: ${code:-none})"
+              cat /tmp/server.log || true
+              exit 1
+            fi
+            echo "OK   ${path} 200"
+          done

@@ -6,7 +6,7 @@
   "description": "Express 5 API in strict TypeScript, ready to deploy on Unkey.",
   "license": "MIT",
   "engines": {
-    "node": ">=26 <27"
+    "node": "26.15.0"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
