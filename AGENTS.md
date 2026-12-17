@@ -26,7 +26,7 @@ unkey whoami
 unkey workspace list    # if you have more than one, pick it with: unkey workspace switch <workspace-id>
 ```
 
-Then connect the repo, set the health check and OpenAPI path on production and preview, and deploy. Unkey detects Node and builds automatically.
+Then connect the repo and set the health check and OpenAPI path on production and preview. Unkey detects Node and builds automatically. The server exits on boot without `DATABASE_URL`, so do not deploy yet.
 
 ```bash
 # Once per workspace: prints a URL to install the Unkey GitHub App on your account or org.
@@ -34,18 +34,20 @@ unkey github install
 
 unkey projects create --name="Projects and Tasks" --slug=projects-tasks
 
-unkey apps create --project <project> --name web --slug web \
+unkey apps create --project=projects-tasks --name=web --slug=web \
   --git='{"repository":"<owner>/<repo>","defaultBranch":"main"}'
 
-unkey environments settings update --project <project> --app web --environment production \
-  --healthcheck='{"method":"GET","path":"/healthz"}' \
-  --openapi-spec-path=/openapi.json
+for env in production preview; do
+  unkey environments settings update --project=projects-tasks --app=web --environment=$env \
+    --healthcheck='{"method":"GET","path":"/healthz"}' \
+    --openapi-spec-path=/openapi.json
+done
+```
 
-unkey environments settings update --project <project> --app web --environment preview \
-  --healthcheck='{"method":"GET","path":"/healthz"}' \
-  --openapi-spec-path=/openapi.json
+Connecting PlanetScale is not in the CLI. Ask the operator to connect the database in the dashboard with variable names `DATABASE_URL` and `DATABASE_UNPOOLED_URL`, to run `npm run db:migrate` with their own PlanetScale credential, and to add the Key Auth policy on `/v1/`. Then deploy:
 
-unkey deployments create --project <project> --app web --environment production
+```bash
+unkey deployments create --project=projects-tasks --app=web --environment=production
 ```
 
 `deployments create` returns a deployment ID straight away. Poll it until `status` is `ready` (or `failed`, `cancelled`, `stopped`, `superseded`, `skipped`):
@@ -54,7 +56,7 @@ unkey deployments create --project <project> --app web --environment production
 unkey deployments get --deployment-id=<deployment-id> --json
 ```
 
-Remind the operator to run `npm run db:migrate` with their own PlanetScale credential before the new code expects new tables or columns.
+After that, remind the operator to run `npm run db:migrate` with their own PlanetScale credential before new code expects new tables or columns.
 
 **Verify.** Success means these exit 0. The deployment page and `deployments get` list the domains.
 
@@ -65,4 +67,4 @@ unkey healthcheck https://<your-domain>.unkey.app/openapi.json
 unkey healthcheck https://<your-domain>.unkey.app/docs
 ```
 
-**Rules for changes.** Keep `GET /healthz` returning 200 only when Postgres answers. Keep `npm start` listening on `0.0.0.0` and `PORT`. Keep `/openapi.json` generated from the Zod schemas that validate requests. Keep error bodies as `application/problem+json`. Do not add an API key table. The gateway verifies Unkey API keys and this app reads `X-Unkey-Principal`. Run the check commands above before you open a pull request.
+**Rules for changes.** Keep `GET /healthz` returning 200 while the process can serve, with `database` reporting `up` or `down`. Never fail it on a database outage: Unkey restarts instances that fail the check, and a restart does not fix the database. Keep `npm start` listening on `0.0.0.0` and `PORT`. Keep `/openapi.json` generated from the Zod schemas that validate requests. Keep error bodies as `application/problem+json`. Do not add an API key table. The gateway verifies Unkey API keys and this app reads `X-Unkey-Principal`. Run the check commands above before you open a pull request.
