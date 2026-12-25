@@ -25,14 +25,12 @@ describe('config', () => {
     process.env.DATABASE_UNPOOLED_URL = '';
     process.env.CORS_ORIGIN = '   ';
     process.env.PORT = '';
-    process.env.UNKEY_DEPLOYMENT_ID = '';
 
     const { loadConfig } = await freshConfig();
     const config = loadConfig();
     expect(config.DATABASE_UNPOOLED_URL).toBeUndefined();
     expect(config.CORS_ORIGIN).toBe('*');
     expect(config.PORT).toBe(8080);
-    expect(config.UNKEY_DEPLOYMENT_ID).toBeUndefined();
   });
 
   it('refuses to start without a database url', async () => {

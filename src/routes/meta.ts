@@ -1,3 +1,6 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { sql } from 'drizzle-orm';
 import { Router } from 'express';
 
@@ -7,18 +10,27 @@ import { requestIdOf } from '../http/errors.js';
 import { apiInfoSchema, healthSchema } from '../http/schemas.js';
 import { getOpenApiDocument } from '../openapi/document.js';
 import { jsonResponse, registry } from '../openapi/registry.js';
-import { loadConfig } from '../config.js';
 import { version } from '../version.js';
 
 export const metaRouter = Router({ caseSensitive: true });
+
+/** Resolves to `public/` from both `src/routes` and `dist/routes`. */
+export const publicDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../public');
 
 registry.registerPath({
   method: 'get',
   path: '/',
   tags: ['Meta'],
-  summary: 'API info',
+  summary: 'Demo page or API info',
+  description: 'Serves the interactive demo as HTML. Send Accept: application/json for the service name and links.',
   responses: {
-    200: jsonResponse('Service name and links to docs, the OpenAPI document, and the health check.', apiInfoSchema),
+    200: {
+      description: 'The demo page, or the service name and links to docs, the OpenAPI document, and the health check.',
+      content: {
+        'text/html': { schema: { type: 'string' } },
+        'application/json': { schema: apiInfoSchema },
+      },
+    },
   },
 });
 
@@ -34,16 +46,24 @@ registry.registerPath({
   },
 });
 
-metaRouter.get('/', (_req, res) => {
-  const config = loadConfig();
-  res.json({
-    name: 'Projects & Tasks API',
-    version,
-    docs: '/docs',
-    openapi: '/openapi.json',
-    health: '/healthz',
-    region: config.UNKEY_REGION,
-    deploymentId: config.UNKEY_DEPLOYMENT_ID ?? null,
+metaRouter.get('/', (_req, res, next) => {
+  const sendPage = () => {
+    res.sendFile('index.html', { root: publicDir }, (error) => {
+      if (error) next(error);
+    });
+  };
+  res.format({
+    html: sendPage,
+    json: () => {
+      res.json({
+        name: 'Projects & Tasks API',
+        version,
+        docs: '/docs',
+        openapi: '/openapi.json',
+        health: '/healthz',
+      });
+    },
+    default: sendPage,
   });
 });
 

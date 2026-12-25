@@ -5,6 +5,7 @@ import { version } from '../version.js';
 import { registry } from './registry.js';
 
 import '../routes/meta.js';
+import '../routes/demo.js';
 import '../routes/projects.js';
 import '../routes/tasks.js';
 import '../routes/comments.js';
@@ -27,6 +28,7 @@ export function getOpenApiDocument(): OpenAPIObject {
     servers: [{ url: '/', description: 'Current host' }],
     tags: [
       { name: 'Meta', description: 'Service info and health' },
+      { name: 'Demo', description: 'Public, read-only sample data. No API key needed.' },
       { name: 'Projects', description: 'Project records' },
       { name: 'Tasks', description: 'Work tracked under a project' },
       { name: 'Comments', description: 'Discussion on a task' },

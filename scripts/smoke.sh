@@ -51,7 +51,10 @@ wait_ok /openapi.json
 wait_ok /docs
 
 curl -fsS http://127.0.0.1:8080/healthz | grep -q '"database":"up"'
-curl -fsS http://127.0.0.1:8080/ | grep -q '"docs":"/docs"'
+curl -fsS http://127.0.0.1:8080/ | grep -q '/assets/app.js'
+curl -fsS -H 'Accept: application/json' http://127.0.0.1:8080/ | grep -q '"docs":"/docs"'
+curl -fsS -o /dev/null http://127.0.0.1:8080/assets/app.js
+curl -fsS http://127.0.0.1:8080/demo/projects | grep -q '"Launch checklist"'
 curl -fsS http://127.0.0.1:8080/openapi.json | grep -q '3.1.0'
 curl -fsS http://127.0.0.1:8080/docs | grep -q 'createApiReference'
 

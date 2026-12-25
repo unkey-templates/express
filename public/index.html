@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0d0f11" />
+    <title>Projects &amp; Tasks API</title>
+    <meta
+      name="description"
+      content="Browse projects, tasks, labels, and comments, and see the JSON behind every click. No API key needed."
+    />
+    <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+    <link rel="preload" href="/assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/assets/app.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">
+        <img src="/assets/icon.svg" alt="" width="22" height="22" />
+        <h1>Projects &amp; Tasks API</h1>
+      </a>
+      <span class="pill">Live demo, no key needed</span>
+      <nav aria-label="API reference">
+        <a href="/openapi.json">OpenAPI</a>
+        <a class="button" href="/docs">Docs</a>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar">
+        <section aria-labelledby="projects-heading">
+          <h2 id="projects-heading">Projects</h2>
+          <ul id="projects" class="side-list"></ul>
+        </section>
+        <section aria-labelledby="labels-heading">
+          <h2 id="labels-heading">Labels</h2>
+          <ul id="labels" class="side-list"></ul>
+        </section>
+        <section class="write-card" aria-labelledby="write-heading">
+          <h2 id="write-heading">Writes need a key</h2>
+          <p>Unkey checks the API key before a write runs. Send one without a key to see the 401.</p>
+          <button id="try-write" type="button" class="button">Try a write</button>
+        </section>
+      </aside>
+
+      <section class="tasks" aria-labelledby="project-name">
+        <div class="tasks-head">
+          <h2 id="project-name">Loading</h2>
+          <p id="project-description"></p>
+          <div class="filters">
+            <div id="status-filter" class="segmented" role="group" aria-label="Status">
+              <button type="button" data-status="" aria-pressed="true">All</button>
+              <button type="button" data-status="in_progress" aria-pressed="false">In progress</button>
+              <button type="button" data-status="todo" aria-pressed="false">To do</button>
+              <button type="button" data-status="done" aria-pressed="false">Done</button>
+            </div>
+            <select id="priority-filter" aria-label="Priority">
+              <option value="">Any priority</option>
+              <option value="urgent">Urgent</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+            <input id="search" type="search" placeholder="Search" aria-label="Search tasks" maxlength="200" />
+          </div>
+        </div>
+        <div id="task-list" class="task-list"></div>
+        <p id="task-count" class="task-count" role="status"></p>
+      </section>
+
+      <section class="inspector" aria-label="API response">
+        <div class="request">
+          <div class="request-line">
+            <span id="method" class="method">GET</span>
+            <code id="path"></code>
+          </div>
+          <div id="response-meta" class="response-meta"></div>
+        </div>
+        <div class="inspector-bar">
+          <div class="tabs" role="group" aria-label="Inspector view">
+            <button type="button" id="view-json" aria-pressed="true">Response</button>
+            <button type="button" id="view-curl" aria-pressed="false">curl with a key</button>
+          </div>
+          <button type="button" id="copy" class="text-button">Copy</button>
+        </div>
+        <pre id="output" tabindex="0" aria-label="Response body"></pre>
+        <div class="history">
+          <h2>Recent requests</h2>
+          <ol id="history"></ol>
+        </div>
+      </section>
+    </main>
+    <noscript><p class="noscript">This demo needs JavaScript. The API reference is at <a href="/docs">/docs</a>.</p></noscript>
+  </body>
+</html>

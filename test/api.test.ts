@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { db } from '../src/db/client.js';
 import { seed } from '../src/db/seed.js';
+import { sampleData } from '../src/demo/sample-data.js';
 
 const app = createApp();
 
@@ -48,9 +49,31 @@ function expectProblem(response: request.Response, status: number): void {
 }
 
 describe('meta', () => {
-  it('describes the API', async () => {
-    const response = await request(app).get('/').expect(200);
-    expect(response.body).toMatchObject({
+  it('serves the demo page to browsers and to clients with no preference', async () => {
+    const browser = await request(app)
+      .get('/')
+      .set('Accept', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8')
+      .expect(200);
+    expect(browser.headers['content-type']).toMatch(/text\/html/);
+    expect(browser.headers.vary).toMatch(/Accept/);
+    expect(browser.text).toContain('href="/docs"');
+    expect(browser.text).toContain('href="/openapi.json"');
+
+    for (const accept of ['*/*', 'image/png']) {
+      const response = await request(app).get('/').set('Accept', accept).expect(200);
+      expect(response.headers['content-type'], accept).toMatch(/text\/html/);
+    }
+
+    // Every asset the page links to has to resolve.
+    const assets = [...browser.text.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((match) => match[1] ?? '');
+    expect(assets).toContain('/assets/app.js');
+    for (const asset of assets) await request(app).get(asset).expect(200);
+  });
+
+  it('describes the API as JSON without runtime metadata', async () => {
+    const response = await request(app).get('/').set('Accept', 'application/json').expect(200);
+    expect(response.body).toEqual({
+      version: expect.any(String) as string,
       name: 'Projects & Tasks API',
       docs: '/docs',
       openapi: '/openapi.json',
@@ -87,6 +110,11 @@ describe('meta', () => {
     for (const path of [
       '/',
       '/healthz',
+      '/demo/projects',
+      '/demo/projects/{projectId}/tasks',
+      '/demo/tasks/{taskId}',
+      '/demo/tasks/{taskId}/comments',
+      '/demo/labels',
       '/v1/projects',
       '/v1/projects/{projectId}',
       '/v1/projects/{projectId}/tasks',
@@ -504,10 +532,17 @@ describe('projects, tasks, labels, and comments', () => {
     await seed();
     await seed();
     const projects = await request(app).get('/v1/projects').set(auth()).expect(200);
-    expect(projects.body.data).toHaveLength(1);
+    expect(projects.body.data).toHaveLength(sampleData.projects.length);
     expect(projects.body.data[0].name).toBe('Launch checklist');
 
     const labels = await request(app).get('/v1/labels').set(auth()).expect(200);
-    expect(labels.body.data).toHaveLength(2);
+    expect(labels.body.data).toHaveLength(sampleData.labels.length);
+  });
+
+  it('seeds next to a label that already uses a sample name', async () => {
+    await request(app).post('/v1/labels').set(auth()).send({ name: 'Backend', color: '#112233' }).expect(201);
+    await seed();
+    const labels = await request(app).get('/v1/labels').set(auth()).expect(200);
+    expect(labels.body.data).toHaveLength(sampleData.labels.length);
   });
 });

@@ -15,7 +15,9 @@ npm run lint && npm run typecheck && npm test && npm run build
 
 **Do not migrate on startup or during build.** Unkey deployment credentials cannot run DDL. Keep schema changes in `drizzle/` and apply them with `npm run db:migrate`, which reads `DATABASE_UNPOOLED_URL` and falls back to `DATABASE_URL`. Keep the runtime pool on `prepare: false`.
 
-**Do not add an API key table.** Unkey API keys live in a keyspace. The gateway verifies `Authorization: Bearer` on `/v1/` and forwards `X-Unkey-Principal`. This app checks `tasks.read` and `tasks.write`. Public routes stay `/`, `/healthz`, `/openapi.json`, and `/docs`.
+**Do not add an API key table.** Unkey API keys live in a keyspace. The gateway verifies `Authorization: Bearer` on `/v1/` and forwards `X-Unkey-Principal`. This app checks `tasks.read` and `tasks.write`. Public routes stay `/`, `/assets`, `/demo`, `/healthz`, `/openapi.json`, and `/docs`.
+
+**Keep `/demo` public, read-only, and limited to sample rows.** `src/demo/store.ts` only queries the fixed IDs in `src/demo/sample-data.ts`. Do not widen those queries: anyone can call `/demo` without a key, so a wider query would publish private rows. The page at `/` is plain HTML, CSS, and JS in `public/`, with no build step.
 
 **Check the server the way Unkey runs it.** `./scripts/smoke.sh` builds if needed, starts `PORT=8080 npm start`, and requires 200 from `/`, `/healthz`, `/openapi.json`, and `/docs`.
 

@@ -1,14 +1,15 @@
 # Projects & Tasks REST API
 
-![Interactive API reference for projects, tasks, labels, and comments](docs/screenshot.png)
+![Demo page showing a project's tasks and comments next to the JSON response from the API](docs/screenshot.png)
 
 **Live demo:** [express-web-workspace-templates.unkey.app](https://express-web-workspace-templates.unkey.app)
 
-A fork-ready Express 5 and TypeScript API for projects, tasks, labels, and comments. It stores data in Postgres with Drizzle, checks every path, query, and body with Zod, and publishes an OpenAPI 3.1 document generated from those same schemas. Interactive docs are at `/docs`. Errors use `application/problem+json` (RFC 9457). On Unkey, the gateway verifies API keys for `/v1` and forwards the caller in `X-Unkey-Principal`. This app does not store API keys.
+A fork-ready Express 5 and TypeScript API for projects, tasks, labels, and comments. It stores data in Postgres with Drizzle, checks every path, query, and body with Zod, and publishes an OpenAPI 3.1 document generated from those same schemas. The page at `/` lets anyone browse sample data and see the JSON behind each click, without a key. Interactive docs are at `/docs`. Errors use `application/problem+json` (RFC 9457). On Unkey, the gateway verifies API keys for `/v1` and forwards the caller in `X-Unkey-Principal`. This app does not store API keys.
 
 Use it as the base for an internal tracker, a backend for a web or mobile client, or a reference for how a small production API is put together: cursor pagination, filtering, structured logs, a health check that reports the database without restarting the app when it is down, and a shutdown path that closes the HTTP server and the pool.
 
-- `GET /` returns the service name and links to `/docs`, `/openapi.json`, and `/healthz`
+- `GET /` is the demo page. With `Accept: application/json` it returns the service name and links to `/docs`, `/openapi.json`, and `/healthz`
+- `GET /demo/...` serves sample data without a key, in the same shape as `/v1`
 - `GET /healthz` returns 200 JSON and reports whether Postgres answers (`database` is `up` or `down`)
 - `GET /openapi.json` is the OpenAPI 3.1 spec, and `GET /docs` renders it
 - `/v1` expects the gateway principal. Reads need `tasks.read`. Writes need `tasks.write`.
@@ -34,7 +35,21 @@ List responses look like `{ "data": [], "nextCursor": null, "hasMore": false }`.
 
 GET routes require `tasks.read`. POST, PATCH, and DELETE require `tasks.write`. A missing or malformed `X-Unkey-Principal` receives 401. A key that lacks the permission receives 403. Validation failures receive 422. Unknown records receive 404. A duplicate label name receives 409. A write body that is not `application/json` receives 415, and one over 100 KB receives 413. Every one of those responses is `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, `requestId`, and `errors`. Responses under `/v1` carry `Cache-Control: no-store`, because they are scoped to one key.
 
-`npm run db:seed` inserts a sample project, labels, tasks, and a comment. It is safe to run again. It does not create API keys.
+`npm run db:seed` inserts the sample projects, labels, tasks, and comments. It is safe to run again. It does not create API keys.
+
+### Public demo routes
+
+The page at `/` reads from these routes. They need no key, accept the same query parameters as their `/v1` versions, and return the same response bodies.
+
+| Method | Path |
+| --- | --- |
+| GET | `/demo/projects` |
+| GET | `/demo/projects/:projectId/tasks` |
+| GET | `/demo/tasks/:taskId` |
+| GET | `/demo/tasks/:taskId/comments` |
+| GET | `/demo/labels` |
+
+They only return the sample rows listed in `src/demo/sample-data.ts`. Rows come from Postgres after `npm run db:seed`, and the app fills in any that are missing, so the page works on an empty database too. The `X-Demo-Source` header says which: `postgres`, `mixed`, or `sample`. Projects and tasks you create through `/v1` never appear here. Edits to a sample row do.
 
 ## Deploy to Unkey
 
@@ -103,7 +118,7 @@ unkey deployments create --project=projects-tasks --app=web --environment=produc
 
 ### Key Auth on the v1 routes
 
-`/`, `/healthz`, `/openapi.json`, and `/docs` stay public. The Unkey gateway protects `/v1/*` with a Key Auth policy. Invalid, missing, or rate-limited keys are rejected with 401, 403, or 429 before Express sees them. The gateway strips client-supplied `X-Unkey-*` headers and sets one `X-Unkey-Principal` JSON header. This app reads that header and checks `tasks.read` or `tasks.write`. Postgres does not store API keys.
+`/`, `/assets`, `/demo`, `/healthz`, `/openapi.json`, and `/docs` stay public. The Unkey gateway protects `/v1/*` with a Key Auth policy. Invalid, missing, or rate-limited keys are rejected with 401, 403, or 429 before Express sees them. The gateway strips client-supplied `X-Unkey-*` headers and sets one `X-Unkey-Principal` JSON header. This app reads that header and checks `tasks.read` or `tasks.write`. Postgres does not store API keys.
 
 The policy matches the literal prefix `/v1/`, so this app routes case-sensitively to keep its own paths and the policy's paths in step. Two kinds of traffic skip the gateway and can therefore carry any header, including a forged principal: private traffic from another app over an app connection, and anything that reaches the process directly, such as local development. Treat the principal header as trustworthy only on gateway traffic.
 
@@ -150,7 +165,7 @@ npm run db:seed
 npm run dev
 ```
 
-Open http://127.0.0.1:8080/docs
+Open http://127.0.0.1:8080 for the demo page, or http://127.0.0.1:8080/docs for the API reference.
 
 Locally there is no gateway, so `/v1` reads `X-Unkey-Principal` from the client. That header is trustworthy only after the Unkey gateway has stripped anything the caller sent and set the header itself. On your machine anyone who can reach the port can send a fake principal. Use it for local curl and tests. To verify real keys locally, run Frontline in front of this app: [Local development with the gateway](https://www.unkey.com/docs/compute/gateway/local-development).
 
@@ -181,8 +196,6 @@ npm run build
 | `LOG_LEVEL` | Pino level: `fatal`, `error`, `warn`, `info`, `debug`, `trace`, or `silent`. | `info` |
 | `CORS_ORIGIN` | `*` or a comma-separated allowlist. `X-Request-Id` is exposed. | `*` |
 | `NODE_ENV` | `development`, `test`, or `production`. Development logs are pretty-printed. | `development` |
-| `UNKEY_REGION` | Region the instance runs in. Set by Unkey, included on `GET /`. | `local` |
-| `UNKEY_DEPLOYMENT_ID` | ID of the running deployment. Set by Unkey, included on `GET /`. | unset |
 
 Add variables per environment in the dashboard under **App settings** > **Environments**, or with `unkey environments variables`. Mark secrets as sensitive so they are write-only.
 
@@ -195,9 +208,11 @@ Add variables per environment in the dashboard under **App settings** > **Enviro
 │   ├── app.ts             # helmet, cors, pino-http, routes, Scalar docs
 │   ├── auth/              # reads the gateway principal, checks tasks.read and tasks.write
 │   ├── db/                # Drizzle schema, migrate, seed, cursor pagination
+│   ├── demo/              # sample data and the query behind the public /demo routes
 │   ├── http/              # Zod schemas, validation, RFC 9457 errors
 │   ├── openapi/           # OpenAPI 3.1 document built from those Zod schemas
 │   └── routes/
+├── public/                # demo page served at /, plain HTML, CSS, and JS
 ├── drizzle/               # committed SQL migrations
 ├── test/                  # Vitest + supertest against Postgres
 ├── scripts/smoke.sh
@@ -220,6 +235,8 @@ npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 **Do not migrate on startup or during build.** Unkey deployment credentials cannot run DDL. Keep schema changes in `drizzle/` and apply them with `npm run db:migrate`, which reads `DATABASE_UNPOOLED_URL` and falls back to `DATABASE_URL`. Keep the runtime pool on `prepare: false`.
+
+**Keep `/demo` public, read-only, and limited to sample rows.** `src/demo/store.ts` only queries the fixed IDs in `src/demo/sample-data.ts`. Do not widen those queries: anyone can call `/demo` without a key, so a wider query would publish private rows.
 
 **Deploy.** Needs Unkey CLI 2.1.1 and a CLI session from `unkey login`. The login is OAuth in the browser, so a human has to approve it: run `unkey login --no-browser`, hand them the printed URL, and wait for `Signed in.`. Then confirm the workspace before you deploy:
 

@@ -29,8 +29,6 @@ export const apiInfoSchema = z
     docs: z.string(),
     openapi: z.string(),
     health: z.string(),
-    region: z.string(),
-    deploymentId: z.string().nullable(),
   })
   .openapi('ApiInfo');
 

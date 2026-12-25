@@ -16,8 +16,9 @@ import {
   unsupportedMediaType,
 } from './http/errors.js';
 import { logger } from './logger.js';
+import { demoRouter } from './routes/demo.js';
 import { labelsRouter } from './routes/labels.js';
-import { metaRouter } from './routes/meta.js';
+import { metaRouter, publicDir } from './routes/meta.js';
 import { projectsRouter } from './routes/projects.js';
 import { tasksRouter } from './routes/tasks.js';
 
@@ -89,6 +90,8 @@ export function createApp() {
           'font-src': ["'self'", 'data:', 'https://cdn.jsdelivr.net'],
           'connect-src': ["'self'", 'https://cdn.jsdelivr.net'],
           'worker-src': ["'self'", 'blob:'],
+          // Safari applies this to http://127.0.0.1, which breaks the page in local development.
+          'upgrade-insecure-requests': null,
         },
       },
       crossOriginEmbedderPolicy: false,
@@ -112,6 +115,8 @@ export function createApp() {
   app.use(requireJsonBody);
   app.use(express.json({ limit: '100kb' }));
   app.use(metaRouter);
+  app.use('/assets', express.static(publicDir, { index: false }));
+  app.use('/demo', demoRouter);
   app.use(
     '/docs',
     Scalar({

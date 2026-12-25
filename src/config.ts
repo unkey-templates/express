@@ -25,8 +25,6 @@ const envSchema = z.object({
     z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   ),
   CORS_ORIGIN: blankAsMissing(z.string().min(1).default('*')),
-  UNKEY_REGION: blankAsMissing(z.string().min(1).default('local')),
-  UNKEY_DEPLOYMENT_ID: blankAsMissing(z.string().min(1).optional()),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
